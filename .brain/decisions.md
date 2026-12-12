@@ -58,3 +58,6 @@ dotbrain (brain and factory) plans and builds vogt, urbar/kanzlei and zunft; its
 
 ## 2026-12-12: urbar stays Python, extracted from dotbrain
 The three repos split by language: vogt is TypeScript for the fuller Agent SDK hook set, while urbar keeps dotbrain's stdlib Python so moving it is a split, not a rewrite. The full reasoning is in the vogt repo, `.brain/specs/2026-12-12-stack-findings.md`. Lost: one toolchain across the three repos.
+
+## 2026-12-12: dotbrain's factory finishes the setup skill (009); urbar extracts it later
+Michael ruled that dotbrain keeps building queue item 009 instead of urbar building setup fresh; urbar takes it over with the rest of `brain.py` at extraction. This departs from the vogt inventory's advice (W02, finding 4) and is an exception to the rule that dotbrain gets no new features. Lost: building setup once, against urbar's own layout; any change urbar makes to init before extraction must also reach the ported setup.
