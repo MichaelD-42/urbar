@@ -7,6 +7,7 @@ dependencies = []
 
 [dependency-groups]
 dev = [
+    "cosmic-ray>=8.9.0",
     "pytest>=9",
 ]
 
@@ -14,8 +15,21 @@ dev = [
 package = false
 
 [tool.pytest.ini_options]
-testpaths = ["plugins/urbar/tests"]
+testpaths = ["plugins/urbar/tests", ".brain/scripts"]
 
 [tool.ruff]
 line-length = 120
 include = ["*.py"]  # not the Python blocks in .brain/ Markdown
+
+# Mutation testing, local only: cosmic-ray, because the tests run the scripts by path, which mutmut 3 cannot trace.
+# Run it through .brain/scripts/mutate.sh, never here: it rewrites the scripts in place.
+[cosmic-ray]
+module-path = "plugins/urbar/skills"
+timeout = 60.0
+test-command = "python -m pytest -x -q -p no:cacheprovider plugins/urbar/tests"
+
+[cosmic-ray.distributor]
+name = "local"
+
+[cosmic-ray.filters.git-filter]
+branch = "origin/main"  # cr-filter-git skips mutants outside the lines changed since this branch
