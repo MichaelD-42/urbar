@@ -2,6 +2,8 @@
 
 <!-- `- [ ] item`, newest at the top. Delete an item once it's done or dropped; git history keeps it, and shipped work goes to capabilities.md. -->
 
+- [ ] .brain/evals/retrieval/questions.jsonl `token-threshold` (line 9): the reference cites "about 1.5k tokens", which neither the frozen fixture nor dotbrain's brain records, so every manual retrieval run loses the point; carried verbatim from dotbrain 2cc9308, found in review of queue 003 (defect)
+- [ ] .brain/evals/retrieval/questions.jsonl `init-overwrite` (line 13): the reference says init leaves existing files unchanged, but init adds missing lines to an existing `.gitignore`, so every manual retrieval run loses the point; carried verbatim from dotbrain 2cc9308, found in review of queue 003 (defect)
 - [ ] `maybe_distill` in plugins/urbar/skills/brain/scripts/brain.py subtracts a naive `--since` stamp (as a hand run of `distill.py --since <date>` writes) from an aware datetime and raises TypeError on every session start; carried verbatim from dotbrain 2cc9308, found in review of queue 002 (defect)
 - [ ] plugins/urbar/hooks/hooks.json runs `python3`, which on Windows is often missing or the Microsoft Store stub, so both hooks do nothing there; carried verbatim from dotbrain 2cc9308, found in review of queue 002 (defect)
 - [ ] Switch to urbar once queues 001 to 005 ship: install the `urbar` plugin from this repo's marketplace and uninstall dotbrain's `brain` plugin; done when a new session in urbar shows the urbar digest and `/urbar:brain` writes an entry. This is the "urbar works" gate for kanzlei; other repos switch in vogt's W14 cutover (ready-for-human)

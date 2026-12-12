@@ -15,7 +15,15 @@ dev = [
 package = false
 
 [tool.pytest.ini_options]
-testpaths = ["plugins/urbar/tests", ".brain/scripts"]
+testpaths = [
+    "plugins/urbar/tests",
+    ".brain/scripts",
+    ".brain/evals/distill",
+    ".brain/evals/proactive",
+    ".brain/evals/retrieval",
+    ".brain/evals/trigger",
+]
+norecursedirs = ["fixture"]  # the evals' frozen dotbrain brains carry dotbrain's own tests
 
 [tool.ruff]
 line-length = 120
