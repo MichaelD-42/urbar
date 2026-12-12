@@ -1,0 +1,17 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "urbar",
+  "description": "A project's durable memory in .brain/ for Claude Code.",
+  "owner": {
+    "name": "Michael Dold",
+    "url": "https://github.com/MichaelD-42"
+  },
+  "plugins": [
+    {
+      "name": "urbar",
+      "source": "./plugins/urbar",
+      "description": "Project second brain in .brain/: glossary, journal, backlog, capabilities, decisions, principles, rubrics, evals, plans and specs.",
+      "category": "productivity"
+    }
+  ]
+}
