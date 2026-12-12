@@ -81,7 +81,7 @@ This reuses the shape of vogt's provenance marker, so one parser reads both. Eve
 When two brains define a term or decide a question differently, kanzlei keeps both with their provenance and flags the conflict for a person, because surfacing disagreements is what it is for. Replacing everything from a brain on each harvest keeps it idempotent and drops entries deleted at the source. Lost: an automatic winner, such as the newest commit.
 
 ## 2026-12-12: kanzlei writes its harvest as markdown into a domain repo
-Each domain or department has its own git repo holding the list of brains, the four harvested files with provenance, and `conflicts.md`, all committed so history shows how the domain drifted. It stays plain markdown, so search and the digest work on it unchanged. Lost: a cache outside git and a graph database as the store.
+Each domain or department has its own git repo holding the list of brains, each brain's four harvested files with provenance under `brains/<name>/`, and `conflicts.md` across them, all committed so history shows how the domain drifted. Per-brain directories make a re-harvest replace one directory. It stays plain markdown, so search and the digest work on it unchanged. Lost: a cache outside git and a graph database as the store.
 
 ## 2026-12-12: urbar ships one plugin with two skills, brain and kanzlei
 kanzlei needs urbar's brain parser, and separately installed plugins cannot import each other's code, so both packages ship in the `urbar` plugin. Two plugins would copy the parser, and a pip package would break the no-install model. Lost: installing kanzlei without urbar, and a skill that sits unused in project repos.

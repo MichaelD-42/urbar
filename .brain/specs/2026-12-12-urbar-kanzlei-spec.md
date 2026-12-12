@@ -48,7 +48,7 @@ conflicts.md                # computed across all brains
 .kanzlei/                   # git-ignored: clones of URL brains
 ```
 
-Entries are kept per brain, not merged into four shared files, so that replacing one brain's entries is replacing one directory. This is a refinement of the domain-repo decision, which named the four files without saying how brains are kept apart.
+Entries are kept per brain, not merged into four shared files, so that replacing one brain's entries is replacing one directory.
 
 ### `kanzlei harvest [<name>...]`
 
