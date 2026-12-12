@@ -79,3 +79,15 @@ This reuses the shape of vogt's provenance marker, so one parser reads both. Eve
 
 ## 2026-12-12: kanzlei reports conflicts and never merges them; a re-harvest replaces a brain's entries wholesale
 When two brains define a term or decide a question differently, kanzlei keeps both with their provenance and flags the conflict for a person, because surfacing disagreements is what it is for. Replacing everything from a brain on each harvest keeps it idempotent and drops entries deleted at the source. Lost: an automatic winner, such as the newest commit.
+
+## 2026-12-12: kanzlei writes its harvest as markdown into a domain repo
+Each domain or department has its own git repo holding the list of brains, the four harvested files with provenance, and `conflicts.md`, all committed so history shows how the domain drifted. It stays plain markdown, so search and the digest work on it unchanged. Lost: a cache outside git and a graph database as the store.
+
+## 2026-12-12: urbar ships one plugin with two skills, brain and kanzlei
+kanzlei needs urbar's brain parser, and separately installed plugins cannot import each other's code, so both packages ship in the `urbar` plugin. Two plugins would copy the parser, and a pip package would break the no-install model. Lost: installing kanzlei without urbar, and a skill that sits unused in project repos.
+
+## 2026-12-12: A harvest runs only when a person or vogt starts it
+`kanzlei harvest` runs in the domain repo on request. A timer contradicts vogt's stance of no background service, and a weekly run from the SessionStart hook, as distill has, can be added cheaply once harvests are routine. Lost: a domain repo that stays current on its own.
+
+## 2026-12-12: No derived graph until a question needs one (vogt's W12)
+Search over markdown answers lookups, and conflicts come from comparing headings, so nothing designed so far needs a graph. A graph is built, derived and rebuildable from markdown, only for a concrete question that markdown and search cannot answer, and that question is recorded with it. Lost: graph queries across brains for now.

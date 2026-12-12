@@ -7,6 +7,9 @@ The `.brain/` directory in a repo: glossary, backlog, capabilities, decisions, p
 ## Digest
 The capped summary of `.brain/` that the SessionStart hook injects: principle headings, open backlog, the last two journal days' headings, recent decisions, rubrics and evals, glossary terms.
 
+## Domain repo
+The git repo of one domain or department that kanzlei harvests into: the list of brains it reads, the harvested entries and the conflicts between them.
+
 ## dotbrain
 The current tool (repo `~/workspace/dotbrain`): a project brain in `.brain/` plus a software factory. It builds vogt, urbar and zunft, then is decommissioned.
 
