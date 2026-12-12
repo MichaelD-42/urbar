@@ -3,7 +3,6 @@
 <!-- `- [ ] item`, newest at the top. Delete an item once it's done or dropped; git history keeps it, and shipped work goes to capabilities.md. -->
 
 - [ ] Check the silent journal writer in the live app once queue 004 ships: commit in a live session, see nothing in chat, and see `git log -1 -- .brain/journal` show the writer's commit within 2 minutes (ready-for-human)
-- [ ] S2 item 3: private area: `init` creates `.brain/private/` and the brain skill documents it (after item 2; spec .brain/specs/2026-12-12-urbar-kanzlei-spec.md)
 - [ ] S2 item 4: kanzlei reader and `kanzlei harvest` into a domain repo, with the private-canary, provenance, idempotence and deletion tests; the throwaway W11 prototype of 2026-12-12 shows the shape (after item 2; spec .brain/specs/2026-12-12-urbar-kanzlei-spec.md)
 - [ ] S2 item 5: `conflicts.md`, listing every brain that holds each version (after item 4; spec .brain/specs/2026-12-12-urbar-kanzlei-spec.md)
 - [ ] S2 item 6: W11 acceptance run of the real `kanzlei harvest` on this machine's brains (after item 5; spec .brain/specs/2026-12-12-urbar-kanzlei-spec.md)

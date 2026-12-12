@@ -30,7 +30,7 @@ The plugin and marketplace are named `urbar`; the skill is `urbar:brain`. The on
 
 ### Private area
 
-`.brain/private/` holds a project's content that must not leave it, such as customer or people data, in any of the brain's file formats. It is committed with the repo like the rest of `.brain/`; the boundary it draws is against kanzlei, not against the project's own remote. The digest and distill read it like any other file, because they stay inside the project.
+`.brain/private/` holds a project's content that must not leave it, such as customer or people data, in any of the brain's file formats. It is committed with the repo like the rest of `.brain/`; the boundary it draws is against kanzlei, not against the project's own remote. It mirrors the four kinds vogt writes (decisions, glossary, backlog, journal). The digest lists its entries in a section of their own and distill reads them for conflicts, because both stay inside the project (queue 005).
 
 ## kanzlei: the harvest
 
