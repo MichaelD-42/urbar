@@ -10,6 +10,9 @@ The capped summary of `.brain/` that the SessionStart hook injects: principle he
 ## dotbrain
 The current tool (repo `~/workspace/dotbrain`): a project brain in `.brain/` plus a software factory. It builds vogt, urbar and zunft, then is decommissioned.
 
+## Harvest
+kanzlei reading the public files of a listed brain at one commit, and replacing what it holds from that brain with what it read.
+
 ## Init
 `brain.py init`, the scaffold step of setup: it creates the `.brain/` files and directories that are missing and writes the tracker mapping. It overwrites nothing except a mapping file or block it wrote itself and nobody has edited since.
 

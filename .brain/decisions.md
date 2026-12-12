@@ -67,3 +67,15 @@ Five repos hold a `.brain/` today, so renaming the directory would need a migrat
 
 ## 2026-12-12: Private content lives in `.brain/private/`, and kanzlei reads only an allowlist of other files
 vogt's W10 asks for a boundary kanzlei cannot cross by construction. A reader that opens only listed public files never sees `.brain/private/`, while a per-line marker relies on one function remembering to strip it. Defined here under vogt's rule that the first repo to need the marker defines it; vogt's brain must record it and drop its line-marking decision. Lost: mixing private and public lines in one file.
+
+## 2026-12-12: kanzlei pulls brains it is told about; urbar knows nothing of kanzlei
+kanzlei reads each brain through git at a recorded commit, from a list of repos kept in kanzlei's own repo. Push would make every project depend on kanzlei, and scanning a directory would harvest brains nobody named, such as a customer project. Lost: harvesting a new brain without adding it to the list.
+
+## 2026-12-12: kanzlei harvests only glossary, decisions, principles and capabilities
+These four hold a project's durable knowledge, and they are the allowlist the private-area decision relies on. Journal, backlog, queue, plans, specs, proposals, evals and `private/` are work state or raw history of one project. Lost: cross-project views of open work and journals.
+
+## 2026-12-12: A harvested entry ends with `(<repo>:<file>@<commit> YYYY-MM-DD)`
+This reuses the shape of vogt's provenance marker, so one parser reads both. Every entry names the repo, file and commit it came from. Lost: nothing yet.
+
+## 2026-12-12: kanzlei reports conflicts and never merges them; a re-harvest replaces a brain's entries wholesale
+When two brains define a term or decide a question differently, kanzlei keeps both with their provenance and flags the conflict for a person, because surfacing disagreements is what it is for. Replacing everything from a brain on each harvest keeps it idempotent and drops entries deleted at the source. Lost: an automatic winner, such as the newest commit.
