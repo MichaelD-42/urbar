@@ -25,9 +25,6 @@ Superseded entries still filled the digest's last five and cluttered search, and
 ## 2026-11-28: A decision is a heading and one paragraph of at most ~80 words
 The heading states the choice; the body gives why and `Lost:`. How it was built stays out, because code and git hold that. Entries had crept to 110 words of implementation detail, which the digest and every search pay for. A decision needing more is usually two. Lost: room for nuance, which belongs in the journal or a spec.
 
-## 2026-11-28: Journal on a Stop-hook nudge per batch of new commits, not at session end
-Long sessions and loops may never end, and compaction drops what wasn't written, so the Stop hook continues the turn once when commits are newer than the journal and lets Claude decide whether an entry is due. Commits mark milestones; one nudge per batch keeps it quiet. Lost: journaling uncommitted work, and one extra short turn per committing iteration in a fast loop.
-
 ## 2026-11-28: Delete done backlog items; list shipped capabilities in capabilities.md
 Ticked lines piled up in the backlog and the distill prompt, and git history already keeps them. What the project can do now is worth one read, so `capabilities.md` holds a dated line per shipped capability, newest first, like a changelog. Lost: the done list in the backlog itself, and a second file the skill has to remember to write.
 
@@ -91,3 +88,6 @@ kanzlei needs urbar's brain parser, and separately installed plugins cannot impo
 
 ## 2026-12-12: No derived graph until a question needs one (vogt's W12)
 Search over markdown answers lookups, and conflicts come from comparing headings, so nothing designed so far needs a graph. A graph is built, derived and rebuildable from markdown, only for a concrete question that markdown and search cannot answer, and that question is recorded with it. Lost: graph queries across brains for now.
+
+## 2026-12-12: An async Stop hook starts a silent background journal writer instead of nudging the session
+The nudge continued the turn and filled the chat. Now a Stop hook marked `async: true` spawns, when commits are newer than the journal and no writer runs, a detached headless Haiku that reads the commits and transcript, writes an entry if one is due, and commits only that file by path. Stop catches every commit, unlike PostToolUse; SessionEnd may never fire in loops. Replaces: "Journal on a Stop-hook nudge per batch of new commits, not at session end". Lost: entries written with the live session's full understanding.
