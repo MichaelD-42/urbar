@@ -1,13 +1,12 @@
 # Backlog
 
-<!-- `- [ ] S2 item 1: scaffold the `urbar` plugin and marketplace, `pyproject.toml` and CI on Ubuntu and Windows in this repo (spec .brain/specs/2026-12-12-urbar-kanzlei-spec.md)
+<!-- `- [ ] item`, newest at the top. Delete an item once it's done or dropped; git history keeps it, and shipped work goes to capabilities.md. -->
+
 - [ ] S2 item 2: extract urbar's part of dotbrain's `brain` plugin per the spec's table and the W02 inventory, without setup, `doctor` or the digest's queue section; tests green (after item 1; spec .brain/specs/2026-12-12-urbar-kanzlei-spec.md)
 - [ ] S2 item 3: private area: `init` creates `.brain/private/` and the brain skill documents it (after item 2; spec .brain/specs/2026-12-12-urbar-kanzlei-spec.md)
 - [ ] S2 item 4: kanzlei reader and `kanzlei harvest` into a domain repo, with the private-canary, provenance, idempotence and deletion tests; the throwaway W11 prototype of 2026-12-12 shows the shape (after item 2; spec .brain/specs/2026-12-12-urbar-kanzlei-spec.md)
 - [ ] S2 item 5: `conflicts.md`, listing every brain that holds each version (after item 4; spec .brain/specs/2026-12-12-urbar-kanzlei-spec.md)
 - [ ] S2 item 6: W11 acceptance run of the real `kanzlei harvest` on this machine's brains (after item 5; spec .brain/specs/2026-12-12-urbar-kanzlei-spec.md)
-- [ ] item`, newest at the top. Delete an item once it's done or dropped; git history keeps it, and shipped work goes to capabilities.md. -->
-
 - [ ] Record the private-area decision (2026-12-12) in vogt's brain: replace vogt's decision "vogt may write anything into a project brain, and marks sensitive lines private" and update the marker references in its spec, playbook design, tickets plan (V21) and wayfinder map (W10; W11 from the four harvest decisions and W12 from "No derived graph until a question needs one", all 2026-12-12; W11's prototype ran 2026-12-12, see urbar's journal); this session could not write to vogt
 - [ ] Idea to keep in mind: a visualization of what is in one urbar brain, derived from the `.brain/` markdown (2026-12-12 decision: markdown is the source of truth); scope, per project or across brains through kanzlei, is open and touches vogt's W12
 - [ ] The `docs/agents/domain.md` template that init writes (shipped in 008, brain 0.8.9) quotes a dotbrain-only decision ("2026-12-05: The factory ships to trunk…") as its example, so every repo set up gets it; replace it with a neutral example (found by 009-setup-skill) (from dotbrain at 3654f08; dotbrain stays the source until the cutover in the vogt map, W14)
