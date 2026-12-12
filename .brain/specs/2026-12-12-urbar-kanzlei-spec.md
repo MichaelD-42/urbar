@@ -65,7 +65,7 @@ A name in `brains.txt` that cannot be read is reported and its directory left as
 
 ### Conflicts
 
-A conflict is one `## ` heading in the same kind of file in two or more brains whose bodies differ, provenance aside. `conflicts.md` lists each one with every version and its provenance, for a person to settle in the source brains. kanzlei never picks a winner or edits a brain. Conflicts in meaning under different headings are out of scope here; a distill-style model check can find them later.
+A conflict is one `## ` heading in the same kind of file in two or more brains whose bodies differ, provenance aside. `conflicts.md` lists each one with every version and the provenance of every brain that holds that version (W11's prototype kept only the first brain per version, which hid that dotbrain and zunft agree against urbar), for a person to settle in the source brains. kanzlei never picks a winner or edits a brain. Conflicts in meaning under different headings are out of scope here; a distill-style model check can find them later.
 
 ## Tests that pin the contract
 
