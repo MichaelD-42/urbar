@@ -2,6 +2,7 @@
 
 <!-- `- [ ] item`, newest at the top. Delete an item once it's done or dropped; git history keeps it, and shipped work goes to capabilities.md. -->
 
+- [ ] Switch to urbar once queues 001 to 005 ship: install the `urbar` plugin from this repo's marketplace and uninstall dotbrain's `brain` plugin; done when a new session in urbar shows the urbar digest and `/urbar:brain` writes an entry. This is the "urbar works" gate for kanzlei; other repos switch in vogt's W14 cutover (ready-for-human)
 - [ ] Check the silent journal writer in the live app once queue 004 ships: commit in a live session, see nothing in chat, and see `git log -1 -- .brain/journal` show the writer's commit within 2 minutes (ready-for-human)
 - [ ] S2 item 4 (kanzlei, after the urbar MVP works): kanzlei reader and `kanzlei harvest` into a domain repo, with the private-canary, provenance, idempotence and deletion tests; the throwaway W11 prototype of 2026-12-12 shows the shape (after item 2; spec .brain/specs/2026-12-12-urbar-kanzlei-spec.md)
 - [ ] S2 item 5 (kanzlei, after the urbar MVP works): `conflicts.md`, listing every brain that holds each version (after item 4; spec .brain/specs/2026-12-12-urbar-kanzlei-spec.md)
