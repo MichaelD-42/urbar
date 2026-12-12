@@ -2,13 +2,10 @@
 
 <!-- Append `## YYYY-MM-DD: choice`, then one paragraph of at most ~80 words: why, then `Lost:`. A decision that replaces another deletes it and says `Replaces: <old heading>`; git history keeps the old one. -->
 ## 2026-11-28: Ship the strategy as a plugin, not a per-repo AGENTS.md
-A template AGENTS.md copied into each repo drifts, and changing the strategy means editing every copy. The plugin holds the convention; each repo holds only `.brain/` data. Lost: zero-install portability to non-Claude tools, recoverable with a one-line AGENTS.md pointer.
+A template AGENTS.md copied into each repo drifts, and changing the strategy means editing every copy. The plugin holds the convention; each repo holds `.brain/` data, plus the marked tracker mapping that setup writes from a plugin template and refreshes. Lost: zero-install portability to non-Claude tools, recoverable with a one-line AGENTS.md pointer.
 
 ## 2026-11-28: Inject context with a SessionStart hook, write via an on-demand skill
 Reading must not depend on Claude remembering, so an always-on plugin hook injects the layout and a capped digest. Write procedures matter only when writing, so they live in the skill. Lost: a hook that forces journaling; the later Stop-hook nudge only prompts.
-
-## 2026-11-28: Redirect superpowers plans by instruction, not symlink
-superpowers' writing-plans lets user preferences override its plan location, so one line in the injected context is enough. Lost: nothing; fall back to a `docs/superpowers` symlink if sessions ignore it.
 
 ## 2026-11-28: Keep the digest, but judge it on proactive use, not Q&A
 On direct questions, sessions with and without the digest both scored 10/10, because Grep finds `.brain/` unaided; the digest only saved tool calls. Its real job is surfacing a decision nobody asked about. Lost: nothing yet; drop the hook if a proactive eval in a repo whose tasks don't name `.brain/` shows no difference.
@@ -61,3 +58,12 @@ The three repos split by language: vogt is TypeScript for the fuller Agent SDK h
 
 ## 2026-12-12: dotbrain's factory finishes the setup skill (009); urbar extracts it later
 Michael ruled that dotbrain keeps building queue item 009 instead of urbar building setup fresh; urbar takes it over with the rest of `brain.py` at extraction. This departs from the vogt inventory's advice (W02, finding 4) and is an exception to the rule that dotbrain gets no new features. Lost: building setup once, against urbar's own layout; any change urbar makes to init before extraction must also reach the ported setup.
+
+## 2026-12-12: urbar takes over dotbrain's brain as the vogt inventory (W02) assigns it
+urbar takes `brain.py` except `doctor` and the digest's queue section, `distill.py`, the principles seed, the templates, the hooks, the brain skill without its factory lines, the four evals and the urbar half of the decisions and glossary; zunft takes refine, the factory and `doctor`. The inventory already maps every file, so it is not redone; its table is rechecked against dotbrain's head at extraction. Lost: nothing yet.
+
+## 2026-12-12: The plugin is named urbar; the `.brain/` directory keeps its name
+Five repos hold a `.brain/` today, so renaming the directory would need a migration, while the plugin name is code that changes one reference in zunft's contract (`brain:brain` becomes `urbar:brain`). Lost: one name for the tool and its directory.
+
+## 2026-12-12: Private content lives in `.brain/private/`, and kanzlei reads only an allowlist of other files
+vogt's W10 asks for a boundary kanzlei cannot cross by construction. A reader that opens only listed public files never sees `.brain/private/`, while a per-line marker relies on one function remembering to strip it. Defined here under vogt's rule that the first repo to need the marker defines it; vogt's brain must record it and drop its line-marking decision. Lost: mixing private and public lines in one file.

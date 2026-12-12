@@ -16,6 +16,9 @@ The current tool (repo `~/workspace/dotbrain`): a project brain in `.brain/` plu
 ## kanzlei
 Domain- or department-level second brain. It harvests and combines knowledge from many urbar instances. A second package in the urbar repo.
 
+## Private area
+The `.brain/private/` directory of a brain: content that stays in its project, such as customer or people data. kanzlei never reads it.
+
 ## Setup
 `/brain:setup`, which the user starts to prepare a repo for dotbrain, whether new, adopting or behind the current conventions. It runs init and the steps that need the user's agreement, and running it again changes only what is missing or out of date.
 
