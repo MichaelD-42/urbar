@@ -63,6 +63,13 @@ Then rebuild `conflicts.md` from every `brains/*/` and commit the changed paths 
 
 A name in `brains.txt` that cannot be read is reported and its directory left as it was; the other brains still harvest.
 
+### Found while refining item 4 (2026-12-12, deferred with kanzlei)
+
+- `capabilities.md` entries are `- ` lines, not `## ` sections; W11's prototype harvested none of them. The reader needs a line mode, with provenance at the end of the line.
+- urbar has no entry reader yet (`brain.py` has only `headings()`); kanzlei should import one from urbar rather than copy it.
+- A URL brain cloned with `--filter=blob:none --no-checkout` downloads only the blobs `git show` asks for, so a remote brain's `private/` never reaches the domain repo's machine.
+- The domain repo needs `.kanzlei/` ignored and `brains.txt` names validated (they become directory names) before any write.
+
 ### Conflicts
 
 A conflict is one `## ` heading in the same kind of file in two or more brains whose bodies differ, provenance aside. `conflicts.md` lists each one with every version and the provenance of every brain that holds that version (W11's prototype kept only the first brain per version, which hid that dotbrain and zunft agree against urbar), for a person to settle in the source brains. kanzlei never picks a winner or edits a brain. Conflicts in meaning under different headings are out of scope here; a distill-style model check can find them later.

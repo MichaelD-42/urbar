@@ -91,3 +91,6 @@ Search over markdown answers lookups, and conflicts come from comparing headings
 
 ## 2026-12-12: An async Stop hook starts a silent background journal writer instead of nudging the session
 The nudge continued the turn and filled the chat. Now a Stop hook marked `async: true` spawns, when commits are newer than the journal and no writer runs, a detached headless Haiku that reads the commits and transcript, writes an entry if one is due, and commits only that file by path. Stop catches every commit, unlike PostToolUse; SessionEnd may never fire in loops. Replaces: "Journal on a Stop-hook nudge per batch of new commits, not at session end". Lost: entries written with the live session's full understanding.
+
+## 2026-12-12: urbar ships as an MVP first; kanzlei starts once urbar works
+Michael chose to build the project brain alone first (queues 001 to 005) and start kanzlei only when urbar runs in place of dotbrain's brain. The harvest decisions and the S2 spec stay as the plan for kanzlei. Lost: an early check of the harvest contract against real use, beyond W11's prototype.
