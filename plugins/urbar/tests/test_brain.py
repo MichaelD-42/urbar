@@ -1,6 +1,7 @@
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -237,6 +238,14 @@ class MappingTest(BrainCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("…", (self.root / "docs/agents/domain.md").read_text(encoding="utf-8"))
         self.assertEqual(run(self.root, "init", **ASCII_LOCALE).stdout.count("left"), 0)
+
+    def test_templates_quote_no_dated_decision(self):
+        # A real decision heading in a template ships one repo's decision to every repo init maps.
+        dated = re.compile(r'"\d{4}-\d{2}-\d{2}: ')
+        old = '> _Contradicts "2026-12-05: The factory ships to trunk after its own review, with no pull requests", but'
+        self.assertRegex(old, dated)
+        for path in sorted((TEMPLATES / "docs/agents").glob("*.md")):
+            self.assertNotRegex(path.read_text(encoding="utf-8"), dated, path.name)
 
 
 class ContextTest(BrainCase):

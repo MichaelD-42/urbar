@@ -1,4 +1,4 @@
-<!-- brain:setup 993382edb1b1 -->
+<!-- brain:setup c3082e0c623e -->
 # Domain Docs
 
 This is a single-context repo. Its domain docs live in `.brain/`. There is no root `GLOSSARY.md` and no `docs/adr/`, and you must not create them.
@@ -25,4 +25,4 @@ If the concept you need isn't in the glossary, either you are inventing language
 
 If your output contradicts an entry in `.brain/decisions.md`, say so explicitly. Never override it silently:
 
-> _Contradicts "2026-12-05: The factory ships to trunk after its own review, with no pull requests", but worth reopening because…_
+> _Contradicts "YYYY-MM-DD: <the decision's heading>", but worth reopening because…_
