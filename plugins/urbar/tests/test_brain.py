@@ -436,10 +436,12 @@ class JournalWriterTest(BrainCase):
         os.utime(p, (mtime, mtime))
 
     def reply(self, text):
-        """The fake claude saves its prompt beside itself and answers `text` in -p's JSON shape."""
+        """The fake claude saves its prompt and the writer's pid (from the lock) beside itself and answers `text`
+        in -p's JSON shape."""
         stub_claude(
             self.bin,
             "import json, sys, pathlib\n"
+            f"pathlib.Path({str(self.bin / 'writer.pid')!r}).write_text(pathlib.Path({str(self.lock)!r}).read_text())\n"
             f"pathlib.Path({str(self.bin / 'prompt.txt')!r}).write_text(sys.stdin.read(), encoding='utf-8')\n"
             f"print(json.dumps({{'result': {text!r}}}))",
         )
@@ -482,9 +484,16 @@ class JournalWriterTest(BrainCase):
         return p
 
     def wait_for_writer(self):
+        """Until the writer has exited and its log is free for teardown to delete. Windows can't delete an open file,
+        and there a venv launcher that outlives the writer's pid holds the log too, so only deleting it tells."""
+        pid, log = self.bin / "writer.pid", self.root / ".brain/.journal-writer.log"
         for _ in range(300):
-            if (self.bin / "prompt.txt").exists() and not self.lock.exists():
-                return
+            if pid.exists() and pid.read_text() and not brain.alive(int(pid.read_text())):
+                try:
+                    log.unlink(missing_ok=True)
+                    return
+                except PermissionError:  # WinError 32: a process still holds the log
+                    pass
             time.sleep(0.1)
         self.fail("writer never finished")
 

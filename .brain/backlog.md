@@ -2,6 +2,8 @@
 
 <!-- `- [ ] item`, newest at the top. Delete an item once it's done or dropped; git history keeps it, and shipped work goes to capabilities.md. -->
 
+- [ ] plugins/urbar/tests/test_brain.py:490: `brain.alive` uses `os.kill(pid, 0)`, which succeeds on an unreaped zombie, so where nothing reaps the orphaned writer `wait_for_writer` times out with "writer never finished" (code-review, item 000-ci-49134124451)
+- [ ] plugins/urbar/tests/test_brain.py:486: `wait_for_writer` only works when the writer reaches the `reply()` stub; an early return or a custom `stub_claude` times out after 30 s as "writer never finished" without naming why, and the docstring does not state this precondition (mattpocock-skills:code-review, item 000-ci-49134124451)
 - [ ] plugins/urbar/tests/test_brain.py:669: the pid test's `run_writer` launch duplicates `writer()`'s env, cwd and exit-code check; let `writer()` take the argv prefix (mattpocock-skills:code-review, item 000-ci-49132589195)
 - [ ] plugins/urbar/skills/brain/scripts/brain.py:395: `git_commit`'s CalledProcessError omits git's stderr, so CI and `.journal-writer.log` show only "exit status 128", not the reason (mattpocock-skills:code-review, item 000-ci-49132589195)
 - [ ] Item 000-ci-49132589195's done-when (the test workflow green on windows-latest) stays unproven until CI runs on its pushed commit: check `gh run list --workflow test --branch main --limit 1` (mattpocock-skills:code-review, item 000-ci-49132589195)
