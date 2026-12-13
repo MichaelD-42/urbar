@@ -16,8 +16,9 @@
         "hooks": [
           {
             "type": "command",
+            "async": true,
             "timeout": 10,
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/skills/brain/scripts/brain.py\" nudge"
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/skills/brain/scripts/brain.py\" journal"
           }
         ]
       }

@@ -6,6 +6,8 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from datetime import datetime, timezone
 from unittest import mock
@@ -26,7 +28,6 @@ def tool(name, **inp):
     }
 
 
-SUMMARY = {"type": "system", "subtype": "post_turn_summary"}
 INIT_NONE = {"type": "system", "subtype": "init", "plugins": [{"name": "superpowers"}]}
 RESULT = {"type": "result", "result": "done", "num_turns": 3, "total_cost_usd": 0.3}
 
@@ -102,42 +103,7 @@ class FormatTest(unittest.TestCase):
 
 
 class TranscriptTest(unittest.TestCase):
-    def test_timing_splits_at_first_post_turn_summary(self):
-        s = stream(
-            tool("Write", file_path="/t/repo/.brain/journal/2026-11-28.md"),
-            tool("Edit", file_path="/t/repo/calc.py"),
-            SUMMARY,
-            tool("Edit", file_path="/t/repo/.brain/glossary.md"),
-            SUMMARY,
-        )
-        self.assertEqual(trigger_eval.timing(s), {"before": 1, "after": 1, "untimed": 0})
-
-    def test_no_summary_means_untimed(self):
-        s = stream(
-            tool("Write", file_path="/t/repo/.brain/a.md"),
-            tool("Edit", file_path="/t/repo/.brain/b.md"),
-        )
-        self.assertEqual(trigger_eval.timing(s), {"before": 0, "after": 0, "untimed": 2})
-
-    def test_shell_writes_are_timed_by_position(self):
-        py = "python3 - <<'EOF'\nfrom pathlib import Path\np = Path('.brain/glossary.md')\np.write_text(p.read_text() + 'x')\nEOF"
-        s = stream(
-            tool("Bash", command=py),
-            tool("Bash", command="sed -i 's/a/b/' .brain/backlog.md"),
-            SUMMARY,
-            tool("Bash", command="tee -a .brain/journal/x.md < /tmp/e"),
-            tool("Bash", command="cat .brain/backlog.md"),  # a read, not a write
-            tool("Bash", command="git add .brain/ && git commit -m x"),
-        )
-        self.assertEqual(trigger_eval.timing(s), {"before": 2, "after": 1, "untimed": 0})
-
-    def test_after_counts_only_when_the_nudge_fired(self):
-        s = stream(
-            tool("Write", file_path="/t/repo/.brain/a.md"), SUMMARY, tool("Write", file_path="/t/repo/.brain/b.md")
-        )
-        self.assertEqual(trigger_eval.timing(s, nudged=False), {"before": 1, "after": 0, "untimed": 1})
-
-    def test_failed_tool_call_is_not_a_write(self):
+    def test_failed_tool_call_does_not_count(self):
         call = {
             "type": "assistant",
             "message": {
@@ -145,8 +111,8 @@ class TranscriptTest(unittest.TestCase):
                     {
                         "type": "tool_use",
                         "id": "t1",
-                        "name": "Edit",
-                        "input": {"file_path": "/t/repo/.brain/backlog.md"},
+                        "name": "Skill",
+                        "input": {"skill": "urbar:brain"},
                     }
                 ]
             },
@@ -159,7 +125,7 @@ class TranscriptTest(unittest.TestCase):
                 ]
             },
         }
-        self.assertEqual(trigger_eval.timing(stream(call, failed, SUMMARY)), {"before": 0, "after": 0, "untimed": 0})
+        self.assertFalse(trigger_eval.brain_skill(stream(call, failed)))
 
     def test_brain_skill(self):
         self.assertTrue(trigger_eval.brain_skill(stream(tool("Skill", skill="brain:brain"))))
@@ -192,17 +158,10 @@ class ScoreRunTest(unittest.TestCase):
         }
         self.assertEqual(self.score([], after)["noise"], ["journal/2026-11-28.md: Fixed typo"])
 
-    def test_removed_heading_is_noise_and_nudge_read_from_snapshot(self):
-        after = {
-            **SEED,
-            "glossary.md": "# Glossary\n",
-            ".journal-nudge": "1795901362\n",
-        }
+    def test_removed_heading_is_noise(self):
+        after = {**SEED, "glossary.md": "# Glossary\n"}
         r = self.score(["glossary"], after)
-        self.assertEqual(
-            (r["hits"], r["removed"], r["nudged"]),
-            ({"glossary": False}, ["glossary.md: Tile"], True),
-        )
+        self.assertEqual((r["hits"], r["removed"]), ({"glossary": False}, ["glossary.md: Tile"]))
         self.assertIn("glossary.md: Tile", r["noise"])
 
     def test_error_row_scores_nothing(self):
@@ -265,7 +224,7 @@ class RunnerTest(unittest.TestCase):
                 self.assertEqual(seed["decisions.md"], case["brain"]["decisions.md"])
                 self.assertEqual((Path(d) / "plugin/.claude-plugin/plugin.json").is_file(), arm == "plugin")
 
-    def test_nested_env_lets_the_nudge_run(self):
+    def test_nested_env_lets_the_journal_writer_run(self):
         with mock.patch.dict(os.environ, {"BRAIN_DISTILL_CHILD": "1"}):
             self.assertNotIn("BRAIN_DISTILL_CHILD", trigger_eval.nested_env())
 
@@ -285,6 +244,37 @@ class RunnerTest(unittest.TestCase):
                 trigger_eval.ask(case, "brain", "sonnet", out, i)
             names = sorted(p.name for p in (out / "brain").iterdir())
         self.assertEqual(names, [f"{case['id']}.{i}.{ext}" for i in (0, 1) for ext in ("brain.json", "jsonl")])
+
+    def test_snapshot_waits_for_the_journal_writer(self):
+        case = trigger_eval.load_cases()[0]
+        real = subprocess.run
+        for started in (True, False):  # the writer took its lock before the session ended, or takes it just after
+
+            def fake(cmd, **kw):  # the session ends while its background writer still runs
+                if cmd[0] != "claude":
+                    return real(cmd, **kw)
+                b = Path(kw["cwd"]) / ".brain"
+                (b / ".journal-writer.log").write_text("")  # the hook opens the log when it starts the writer
+                lock = b / ".journal-writer.lock"
+                if started:
+                    lock.write_text("1\n")
+
+                def writer():
+                    time.sleep(0.5)
+                    lock.write_text("1\n")
+                    time.sleep(1)
+                    (b / "journal/2099-01-01.md").write_text("# 2099-01-01\n\n## Late entry\nBody.\n")
+                    lock.unlink()
+
+                threading.Thread(target=writer).start()
+                return subprocess.CompletedProcess(cmd, 0, stdout=stream(INIT_NONE, RESULT), stderr="")
+
+            with tempfile.TemporaryDirectory() as d, mock.patch.object(trigger_eval.subprocess, "run", fake):
+                out = Path(d)
+                (out / "plugin").mkdir()
+                trigger_eval.ask(case, "plugin", "sonnet", out, 0)
+                snap = json.loads((out / "plugin" / f"{case['id']}.0.brain.json").read_text())
+            self.assertIn("journal/2099-01-01.md", snap["after"], started)
 
     def test_crashed_job_becomes_an_error_row(self):
         case = trigger_eval.load_cases()[0]

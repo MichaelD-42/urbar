@@ -410,7 +410,7 @@ class CliTest(unittest.TestCase):
         )
 
     def test_nested_claude_silences_the_plugin_hooks(self):
-        # Run by hand, the nested claude -p would otherwise fire the Stop nudge and start another distill.
+        # Run by hand, the nested claude -p would otherwise start the journal writer and another distill.
         bin_ = self.root / "bin"
         bin_.mkdir()
         child = str(self.root / "child")

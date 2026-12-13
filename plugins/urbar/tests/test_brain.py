@@ -1,3 +1,4 @@
+import ctypes  # noqa: F401  imported before AliveTest fakes os.name, which ctypes reads on first import
 import hashlib
 import json
 import os
@@ -5,10 +6,18 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+from datetime import datetime
+from unittest import mock
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills/brain/scripts/brain.py"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_distill import stub_claude  # noqa: E402
+
+sys.path.insert(0, str(SCRIPT.parent))
+import brain  # noqa: E402
 
 
 def run(root, *args, input=None, stdin=None, **extra):
@@ -96,13 +105,13 @@ class InitTest(BrainCase):
         self.assertEqual((self.root / ".brain/backlog.md").read_text(), "- [ ] mine\n")
 
     def test_rerun_adds_missing_gitignore_lines(self):
-        # A .gitignore from before the journal nudge existed, plus a line of the user's own.
+        # A .gitignore from before the journal writer existed, plus a line of the user's own.
         self.write(".brain/.gitignore", ".distill-*\nproposals/\nmine\n")
         run(self.root, "init")
         text = (self.root / ".brain/.gitignore").read_text()
         self.assertTrue(text.startswith(".distill-*\nproposals/\nmine\n"))
         self.assertEqual(text.count(".distill-*"), 1)
-        self.assertIn(".journal-nudge", text.splitlines())
+        self.assertIn(".journal-writer.*", text.splitlines())
 
 
 TEMPLATES = SCRIPT.parent.parent / "templates"
@@ -249,6 +258,12 @@ class MappingTest(BrainCase):
 
 
 class ContextTest(BrainCase):
+    def test_unknown_command_prints_usage(self):
+        for args in (["nudge"], []):
+            r = run(self.root, *args)
+            self.assertEqual(r.returncode, 1, args)
+            self.assertIn("usage: brain.py {init|context|journal|write-journal}", r.stderr, args)
+
     def test_silent_without_brain(self):
         r = run(self.root, "context")
         self.assertEqual((r.returncode, r.stdout), (0, ""))
@@ -386,8 +401,8 @@ class BannerTest(BrainCase):
             self.assertIn("systemMessage", self.hook(source), source)
 
 
-class NudgeTest(BrainCase):
-    """The Stop hook asks for a journal entry once per batch of commits the journal hasn't seen."""
+class JournalWriterTest(BrainCase):
+    """The async Stop hook starts a background writer that journals commits the journal hasn't seen."""
 
     T = 1_800_000_000  # fixed epoch seconds, so commit times and mtimes never tie by accident
 
@@ -396,6 +411,11 @@ class NudgeTest(BrainCase):
         run(self.root, "init")
         self.git("init", "-q")
         self.commit("code.py", self.T)
+        self.bintmp = tempfile.TemporaryDirectory()  # outside the repo, so the fake claude is no change to commit
+        self.addCleanup(self.bintmp.cleanup)
+        self.bin = Path(self.bintmp.name)
+        self.lock = self.root / ".brain/.journal-writer.lock"
+        self.reply("NONE")
 
     def git(self, *args, at=None):
         env = {
@@ -407,7 +427,7 @@ class NudgeTest(BrainCase):
         }
         if at:
             env["GIT_AUTHOR_DATE"] = env["GIT_COMMITTER_DATE"] = f"@{at} +0000"
-        subprocess.run(["git", *args], cwd=self.root, env=env, check=True, capture_output=True)
+        return subprocess.run(["git", *args], cwd=self.root, env=env, check=True, capture_output=True, text=True)
 
     def commit(self, rel, at, text="x"):
         self.write(rel, text + str(at))
@@ -415,82 +435,393 @@ class NudgeTest(BrainCase):
         self.git("commit", "-qm", rel, at=at)
 
     def journal(self, mtime):
+        """A committed day file, so the writer finds no pending journal files, whose mtime is `mtime`."""
+        self.commit(".brain/journal/2027-01-15.md", mtime)
         p = self.root / ".brain/journal/2027-01-15.md"
-        p.write_text("# 2027-01-15\n\n## entry\n")
         os.utime(p, (mtime, mtime))
 
-    def nudge(self, active=False, **env):
+    def reply(self, text):
+        """The fake claude saves its prompt beside itself and answers `text` in -p's JSON shape."""
+        stub_claude(
+            self.bin,
+            "import json, sys, pathlib\n"
+            f"pathlib.Path({str(self.bin / 'prompt.txt')!r}).write_text(sys.stdin.read(), encoding='utf-8')\n"
+            f"print(json.dumps({{'result': {text!r}}}))",
+        )
+
+    def env(self):
+        env = {k: v for k, v in os.environ.items() if k != "BRAIN_DISTILL_CHILD"}
+        return {**env, "CLAUDE_PROJECT_DIR": str(self.root), "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}"}
+
+    def hook(self):
         r = subprocess.run(
-            [sys.executable, str(SCRIPT), "nudge"],
-            input=json.dumps({"hook_event_name": "Stop", "stop_hook_active": active}),
+            [sys.executable, str(SCRIPT), "journal"],
+            input=json.dumps({"hook_event_name": "Stop", "transcript_path": str(self.root / "none.jsonl")}),
             capture_output=True,
             text=True,
             cwd=self.root,
-            env={**os.environ, "CLAUDE_PROJECT_DIR": str(self.root), **env},
+            env=self.env(),
         )
         self.assertEqual(r.returncode, 0, r.stderr)
-        return json.loads(r.stdout) if r.stdout.strip() else None
+        self.assertEqual(r.stdout, "")
+        return (self.root / ".brain/.journal-writer.log").exists()  # opened only when the hook spawns the writer
 
-    def test_commit_newer_than_journal_blocks_once(self):
-        self.journal(self.T - 100)
-        out = self.nudge()
-        self.assertIn("journal", out["hookSpecificOutput"]["additionalContext"])
-        self.assertIsNone(self.nudge())  # same commits: no second nudge
-
-    def test_new_commit_after_a_nudge_nudges_again(self):
-        self.commit(".brain/journal/2027-01-14.md", self.T - 100)  # tracked, so the next commit can't sweep it in
-        self.nudge()
-        self.commit("more.py", self.T + 10**6)  # well after the stamp's wall-clock time
-        self.assertIsNotNone(self.nudge())
-
-    def test_journal_newer_than_commits_is_quiet(self):
-        self.journal(self.T + 100)
-        self.assertIsNone(self.nudge())
-
-    def test_committing_the_entry_with_code_is_quiet(self):
-        # the entry is written, then committed together with the work it describes
-        self.write(".brain/journal/2027-01-15.md", "# 2027-01-15\n\n## entry\n")
-        os.utime(self.root / ".brain/journal/2027-01-15.md", (self.T + 5, self.T + 5))
-        self.commit("feature.py", self.T + 50)
-        self.assertIsNone(self.nudge())
-
-    def test_quiet_when_already_continuing_from_a_stop_hook(self):
-        self.journal(self.T - 100)
-        self.assertIsNone(self.nudge(active=True))
-
-    def test_quiet_in_nested_distill_and_eval_sessions(self):
-        self.journal(self.T - 100)
-        self.assertIsNone(self.nudge(BRAIN_DISTILL_CHILD="1"))
-
-    @unittest.skipIf(os.name == "nt", "no pty on Windows")
-    def test_terminal_run_does_not_wait_for_stdin(self):
-        self.journal(self.T - 100)
-        r = run_in_terminal(self.root, "nudge")
-        self.assertIn("journal", json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"])
-
-    def test_bad_hook_input_is_ignored(self):
-        self.journal(self.T - 100)
-        for stdin in ("not json", "[]"):
-            r = run(self.root, "nudge", input=stdin)
-            self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertIn("journal", json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"])
-            (self.root / ".brain/.journal-nudge").unlink()
-
-    def test_quiet_without_brain_or_git(self):
-        for d in (".brain", ".git"):
-            subprocess.run(["rm", "-rf", str(self.root / d)], check=True)
-            self.assertIsNone(self.nudge(), d)
-
-    def test_stamp_is_gitignored(self):
-        self.journal(self.T - 100)
-        self.nudge()
-        r = subprocess.run(
-            ["git", "status", "--porcelain"],
+    def writer(self, transcript="", wait=True):
+        t = self.bin / "transcript.jsonl"
+        t.write_text(transcript, encoding="utf-8")
+        p = subprocess.Popen(
+            [sys.executable, str(SCRIPT), "write-journal", str(t)],
             cwd=self.root,
+            env={**self.env(), "BRAIN_DISTILL_CHILD": "1"},
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+        if wait:
+            self.assertEqual(p.wait(60), 0, p.stdout.read())
+        return p
+
+    def wait_for_writer(self):
+        for _ in range(300):
+            if (self.bin / "prompt.txt").exists() and not self.lock.exists():
+                return
+            time.sleep(0.1)
+        self.fail("writer never finished")
+
+    def test_hook_spawns_the_writer_silently_for_unjournaled_commits(self):
+        self.journal(self.T - 100)
+        self.commit("after.py", self.T + 10)
+        self.assertTrue(self.hook())
+        self.wait_for_writer()
+        self.assertIn("after.py", (self.bin / "prompt.txt").read_text(encoding="utf-8"))
+
+    @unittest.skipIf(os.name == "nt", "no sessions on Windows")
+    def test_writer_runs_in_its_own_session_so_it_outlives_the_hook(self):
+        stub_claude(
+            self.bin,
+            f"import os, pathlib\npathlib.Path({str(self.bin / 'sid')!r}).write_text(str(os.getsid(0)))\n"
+            'print(\'{"result": "NONE"}\')',
+        )
+        self.journal(self.T - 100)
+        self.assertTrue(self.hook())
+        for _ in range(300):
+            if (self.bin / "sid").exists() and not self.lock.exists():
+                break
+            time.sleep(0.1)
+        self.assertNotEqual((self.bin / "sid").read_text(), str(os.getsid(0)))
+
+    def test_no_writer_when_the_journal_is_newer(self):
+        self.journal(self.T + 100)
+        self.assertFalse(self.hook())
+
+    def test_no_writer_when_the_journal_is_as_new(self):
+        self.journal(self.T)
+        self.assertFalse(self.hook())
+
+    def test_no_writer_without_brain_or_in_nested_sessions(self):
+        self.journal(self.T - 100)
+        r = subprocess.run(
+            [sys.executable, str(SCRIPT), "journal"],
+            input="{}",
+            capture_output=True,
+            text=True,
+            cwd=self.root,
+            env={**self.env(), "BRAIN_DISTILL_CHILD": "1"},
+        )
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
+        self.assertFalse((self.root / ".brain/.journal-writer.log").exists())
+        subprocess.run(["rm", "-rf", str(self.root / ".brain")], check=True)
+        self.assertFalse(self.hook())
+
+    def test_live_lock_blocks_a_second_writer(self):
+        self.journal(self.T - 100)
+        self.lock.write_text(f"{os.getpid()}\n")
+        self.assertFalse(self.hook())
+
+    def test_stale_lock_does_not_block(self):
+        self.journal(self.T - 100)
+        dead = subprocess.Popen([sys.executable, "-c", "pass"])
+        dead.wait()
+        self.lock.write_text(f"{dead.pid}\n")
+        self.assertTrue(self.hook())
+        self.wait_for_writer()
+
+    def test_none_leaves_the_journal_untouched(self):
+        head = self.git("rev-parse", "HEAD").stdout
+        p = subprocess.run(
+            [sys.executable, str(SCRIPT), "write-journal"],  # by hand, with no transcript
+            cwd=self.root,
+            env={**self.env(), "BRAIN_DISTILL_CHILD": "1"},
             capture_output=True,
             text=True,
         )
-        self.assertNotIn(".journal-nudge", r.stdout)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertTrue((self.bin / "prompt.txt").exists())
+        self.assertFalse(self.lock.exists())
+        self.assertEqual(list((self.root / ".brain/journal").glob("*.md")), [])
+        self.assertEqual(self.git("rev-parse", "HEAD").stdout, head)
+
+    def test_a_held_lock_keeps_other_writers_out_whatever_its_file_says(self):
+        held = brain.take_lock(self.lock)
+        self.assertTrue(held)
+        self.reply("## Entry\nBody.")
+        dead = subprocess.Popen([sys.executable, "-c", "pass"])
+        dead.wait()
+        for text in (f"{dead.pid}\n", None):  # a pid another writer would read as stale, and no file at all
+            if text:
+                self.lock.write_text(text)
+            else:
+                self.lock.unlink()
+            self.writer()
+            self.assertFalse((self.bin / "prompt.txt").exists(), text)
+        held.close()
+        self.writer()
+        self.assertTrue((self.bin / "prompt.txt").exists())
+
+    def test_failed_claude_writes_nothing(self):
+        stub_claude(self.bin, "import json, sys\nprint(json.dumps({'result': '## Entry\\nBody.'}))\nsys.exit(1)")
+        head = self.git("rev-parse", "HEAD").stdout
+        p = self.writer(wait=False)
+        self.assertNotEqual(p.wait(60), 0)
+        self.assertEqual(list((self.root / ".brain/journal").glob("*.md")), [])
+        self.assertEqual(self.git("rev-parse", "HEAD").stdout, head)
+
+    def test_entry_is_appended_and_committed_alone(self):
+        self.reply("## Found the cache bug\nIt was the units.")
+        self.write("staged.py", "s")
+        self.git("add", "staged.py")
+        self.write("code.py", "unstaged")
+        self.writer()
+        day = datetime.now().strftime("%Y-%m-%d")
+        path = f".brain/journal/{day}.md"
+        self.assertEqual(
+            (self.root / path).read_text(encoding="utf-8"),
+            f"# {day}\n\n## Found the cache bug\nIt was the units.\n",
+        )
+        self.assertEqual(self.git("show", "--name-only", "--format=", "HEAD").stdout.split(), [path])
+        self.assertIn("staged.py", self.git("diff", "--cached", "--name-only").stdout)
+        self.reply("## Second\nMore.")
+        self.commit("more.py", self.T + 10)
+        self.writer()
+        self.assertTrue((self.root / path).read_text(encoding="utf-8").endswith("units.\n\n## Second\nMore.\n"))
+
+    def test_held_index_lock_delays_the_commit(self):
+        self.reply("## Entry\nBody.")
+        index_lock = self.root / ".git/index.lock"
+        index_lock.write_text("")
+        p = self.writer(wait=False)
+        time.sleep(3)
+        self.assertIsNone(p.poll())
+        index_lock.unlink()
+        self.assertEqual(p.wait(60), 0, p.stdout.read())
+        self.assertEqual(self.git("log", "-1", "--format=%s").stdout.strip(), "Journal: Entry")
+
+    def test_input_is_the_session_since_the_journal_and_the_commits_after_it(self):
+        self.commit(".brain/journal/2027-01-14.md", self.T + 10)
+        self.commit("after.py", self.T + 20)
+        later = "2027-01-15T08:00:30Z"  # T + 30
+        blocks = [
+            {"type": "tool_use", "name": "Bash", "input": {}},
+            {"type": "image", "source": {}},
+            {"type": "text", "text": "SAID"},
+        ]
+        said = [
+            [],  # an unreadable line first: the lines after it still count
+            {"type": "user", "timestamp": "2027-01-15T08:00:00Z", "message": {"content": "BEFORE"}},  # T
+            {"type": "user", "timestamp": "2027-01-15T08:00:10Z", "message": {"content": "ATCOMMIT"}},  # T + 10
+            {"type": "user", "timestamp": later, "message": {"content": "AFTER"}},
+            {"type": "system", "timestamp": later, "message": {"content": "SYSTEMNOTE"}},
+            {"type": "system", "timestamp": later, "message": {"content": [{"type": "text", "text": "SYSTEMLIST"}]}},
+            {"type": "assistant", "timestamp": later, "message": {"content": blocks}},
+            {"type": "worktree-state", "timestamp": later, "message": {"content": "OTHERKIND"}},
+            {"type": "agent", "timestamp": later, "message": {"content": [{"type": "text", "text": "AGENTLIST"}]}},
+            {"type": "user", "timestamp": 5, "message": {"content": "BADTIME"}},
+        ]
+        self.writer("\n".join(json.dumps(e) for e in said) + "\nnot json\n")
+        prompt = (self.bin / "prompt.txt").read_text(encoding="utf-8")
+        self.assertIn("User: ATCOMMIT\n\nUser: AFTER\n\nAssistant: SAID\n", prompt)
+        for absent in ("BEFORE", "SYSTEMNOTE", "SYSTEMLIST", "OTHERKIND", "AGENTLIST", "BADTIME", "code.py"):
+            self.assertNotIn(absent, prompt)
+        self.assertIn("after.py", prompt)
+
+    def test_transcript_is_cut_to_its_tail(self):
+        say = {
+            "type": "assistant",
+            "timestamp": "2099-01-01T00:00:00Z",
+            "message": {"content": [{"type": "text", "text": "START" + "x" * 200_000 + "END"}]},
+        }
+        self.writer(json.dumps(say) + "\n")
+        prompt = (self.bin / "prompt.txt").read_text(encoding="utf-8")
+        self.assertIn("END", prompt)
+        n = brain.JOURNAL_EXCERPT
+        self.assertIn("\n" + "x" * (n - 3) + "END", prompt)  # exactly the last N characters
+        self.assertNotIn("x" * (n - 2) + "END", prompt)
+
+    def test_the_writer_holds_the_lock_while_it_runs_and_releases_it(self):
+        stub_claude(
+            self.bin,
+            "import os, pathlib\n"
+            f"lock = pathlib.Path({str(self.lock)!r})\n"
+            f"pathlib.Path({str(self.bin / 'held')!r}).write_text(lock.read_text() if lock.exists() else '')\n"
+            f"pathlib.Path({str(self.bin / 'writer')!r}).write_text(str(os.getppid()))\n"
+            'print(\'{"result": "NONE"}\')',
+        )
+        self.writer()
+        self.assertEqual((self.bin / "held").read_text().strip(), (self.bin / "writer").read_text())
+        self.assertFalse(self.lock.exists())
+
+    def test_two_writers_at_once_write_one_entry(self):
+        stub_claude(
+            self.bin,
+            "import json, sys, time\nsys.stdin.read()\n"
+            f"open({str(self.bin / 'calls')!r}, 'a').write('call\\n')\n"
+            "time.sleep(1)\nprint(json.dumps({'result': '## Entry\\nBody.'}))",
+        )
+        head = self.git("rev-parse", "HEAD").stdout.strip()
+        ps = [self.writer(wait=False) for _ in range(2)]
+        self.assertEqual([p.wait(60) for p in ps], [0, 0])
+        self.assertEqual((self.bin / "calls").read_text(), "call\n")
+        self.assertEqual(self.git("rev-list", "--count", f"{head}..HEAD").stdout.strip(), "1")
+        [day] = (self.root / ".brain/journal").glob("*.md")
+        self.assertEqual(day.read_text(encoding="utf-8").count("## Entry"), 1)
+
+    def test_a_failed_commit_leaves_the_entry_staged_and_the_next_run_commits_it_without_the_model(self):
+        self.reply("## Entry\nBody.")
+        hook = self.root / ".git/hooks/pre-commit"
+        hook.write_text("#!/bin/sh\nexit 1\n")
+        hook.chmod(0o755)
+        day = datetime.now().strftime("%Y-%m-%d")
+        rel = f".brain/journal/{day}.md"
+        head = self.head()
+        self.assertNotEqual(self.writer(wait=False).wait(60), 0)
+        self.assertEqual((self.root / rel).read_text(encoding="utf-8"), f"# {day}\n\n## Entry\nBody.\n")
+        self.assertEqual(self.git("status", "--porcelain", "--", rel).stdout, f"A  {rel}\n")
+        self.assertEqual(self.head(), head)
+        hook.unlink()
+        (self.bin / "prompt.txt").unlink()
+        self.writer()
+        self.assertFalse((self.bin / "prompt.txt").exists())
+        self.assertEqual(self.git("show", "--name-only", "--format=", "HEAD").stdout.split(), [rel])
+        self.assertEqual(self.git("show", f"HEAD:{rel}").stdout, f"# {day}\n\n## Entry\nBody.\n")
+
+    def test_uncommitted_journal_files_are_committed_and_no_new_entry_is_written(self):
+        self.reply("## New\nBody.")
+        self.commit(".brain/journal/2027-01-14.md", self.T + 10, "# 2027-01-14\n")
+        self.write(".brain/journal/2027-01-14.md", "# 2027-01-14\n\n## Changed\n")
+        self.write(".brain/journal/2027-01-15.md", "# 2027-01-15\n\n## Loose\n")
+        self.write("other.py", "not the journal")
+        self.writer()
+        self.assertFalse((self.bin / "prompt.txt").exists())
+        self.assertEqual(
+            self.git("show", "--name-only", "--format=", "HEAD").stdout.split(),
+            [".brain/journal/2027-01-14.md", ".brain/journal/2027-01-15.md"],
+        )
+        self.assertEqual(self.git("status", "--porcelain").stdout, "?? other.py\n")
+        self.assertEqual(self.git("show", "HEAD:.brain/journal/2027-01-14.md").stdout, "# 2027-01-14\n\n## Changed\n")
+        self.assertNotIn("## New", self.git("show", "HEAD").stdout)
+
+    def commit_entry(self):
+        """brain.git_commit in this process, as the writer calls it."""
+        ident = {f"GIT_{who}_{k}": v for who in ("AUTHOR", "COMMITTER") for k, v in (("NAME", "t"), ("EMAIL", "t@t"))}
+        with mock.patch.dict(os.environ, ident):
+            self.write("j.md", "entry\n")
+            brain.git_commit(self.root, "j.md", "Journal: entry")
+
+    def head(self):
+        return self.git("rev-parse", "HEAD").stdout.strip()
+
+    def test_no_journal_commit_while_a_merge_is_open_or_head_is_detached(self):
+        self.git("checkout", "-qb", "side")
+        self.commit("side.py", self.T + 10)
+        self.git("checkout", "-q", "-")
+        self.commit("main.py", self.T + 20)
+        self.git("merge", "--no-commit", "--no-ff", "side")
+        head = self.head()
+        with self.assertRaises(RuntimeError):
+            self.commit_entry()
+        self.assertEqual(self.head(), head)
+        self.assertTrue((self.root / ".git/MERGE_HEAD").exists())
+        self.git("merge", "--abort")
+        self.git("checkout", "-q", "--detach")
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.commit_entry()
+        self.assertEqual(self.head(), head)
+
+    def test_lock_is_gitignored(self):
+        self.lock.write_text("1\n")
+        (self.root / ".brain/.journal-writer.log").write_text("")
+        (self.root / ".brain/.journal-writer.mutex").write_text("")
+        self.assertNotIn(".journal-writer", self.git("status", "--porcelain").stdout)
+
+
+class GitCommitTest(BrainCase):
+    def test_gives_up_after_60_seconds_of_a_held_index_lock(self):
+        subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
+        self.write("a.md", "a")
+        (self.root / ".git/index.lock").write_text("")
+        for overrun in (0, 0.01):  # a clock that lands on the deadline, and one that never does
+            clock, slept = [0.0], []
+
+            def sleep(s):
+                if len(slept) > 100:
+                    raise RuntimeError("still waiting after 100 sleeps")
+                slept.append(s)
+                clock[0] += s + overrun
+
+            with (
+                mock.patch.object(brain.time, "monotonic", lambda: clock[0]),
+                mock.patch.object(brain.time, "sleep", sleep),
+                self.assertRaises(TimeoutError),
+            ):
+                brain.git_commit(self.root, "a.md", "msg")
+            self.assertEqual(slept, [1] * 60, overrun)
+
+
+class AliveTest(unittest.TestCase):
+    """Whether a lock's pid is a running process, with only the operating system's process call faked."""
+
+    LIVE, DEAD, EXITED, DENIED = 1, 2, 3, 4  # pids: running, gone, exited but not reaped, another user's
+
+    def on_windows(self, pid):
+        last_error = [0]
+
+        class Kernel32:
+            def OpenProcess(self, access, inherit, pid):
+                last_error[0] = {AliveTest.DEAD: 87, AliveTest.DENIED: 5}.get(
+                    pid, 0
+                )  # INVALID_PARAMETER, ACCESS_DENIED
+                return 0 if last_error[0] else pid
+
+            def GetExitCodeProcess(self, handle, code):
+                code._obj.value = 259 if handle == AliveTest.LIVE else 0  # STILL_ACTIVE
+                return 1
+
+            def CloseHandle(self, handle):
+                return 1
+
+        with (
+            mock.patch.object(brain.os, "name", "nt"),
+            mock.patch("ctypes.WinDLL", lambda name, use_last_error: Kernel32(), create=True),
+            mock.patch("ctypes.get_last_error", lambda: last_error[0], create=True),
+        ):
+            return brain.alive(pid)
+
+    def on_posix(self, pid):
+        def kill(pid, sig):
+            if pid == AliveTest.DENIED:
+                raise PermissionError
+            if pid != AliveTest.LIVE:
+                raise ProcessLookupError
+
+        with mock.patch.object(brain.os, "name", "posix"), mock.patch.object(brain.os, "kill", kill):
+            return brain.alive(pid)
+
+    def test_live_and_denied_pids_hold_the_lock_and_dead_ones_do_not(self):
+        for platform in (self.on_windows, self.on_posix):
+            got = {pid: platform(pid) for pid in (self.LIVE, self.DEAD, self.EXITED, self.DENIED)}
+            self.assertEqual(
+                got, {self.LIVE: True, self.DEAD: False, self.EXITED: False, self.DENIED: True}, platform.__name__
+            )
 
 
 if __name__ == "__main__":

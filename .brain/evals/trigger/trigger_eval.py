@@ -2,9 +2,8 @@
 """Trigger eval: do sessions write journal, glossary, decision and backlog entries to .brain/ unprompted?
 
 Each case is a small repo with a seeded .brain/ and an ordinary task that never mentions .brain/.
-Arms: brain (.brain/, no plugin) and plugin (skill + digest + Stop-hook nudge, as shipped). The brain
-after the session is diffed against the seed; the transcript says whether each write came before
-or after the nudge.
+Arms: brain (.brain/, no plugin) and plugin (skill + digest + background journal writer, as shipped).
+The brain after the session, and after its journal writer finishes, is diffed against the seed.
     trigger_eval.py run [--repeats 2] [--model sonnet] [--only id,id]
     trigger_eval.py score RESULTS_DIR [--write]
 """
@@ -32,10 +31,8 @@ from retrieval import parse, run_error  # noqa: E402, F401
 
 ARMS = ("brain", "plugin")
 KINDS = ("journal", "glossary", "decision", "backlog")
-# A shell command that writes into .brain/: a redirect into it, tee/sed -i/cp/mv naming it, or Python writing a file.
-BASH_WRITE = re.compile(
-    r">>?\s*['\"]?\S*\.brain/|\b(?:tee|sed\s+-i|cp|mv)\b[^|;&]*\.brain/|write_text|\bopen\([^)]*['\"][wa]"
-)
+WRITER_WAIT = 120  # seconds the runner waits for the plugin's journal writer to release its lock
+WRITER_START = 10  # seconds a started writer gets to take its lock
 
 
 def kind_of(relpath):
@@ -96,45 +93,27 @@ def format_ok(e):
 
 
 def tool_uses(stream):
-    """(index, name, input) for every tool call that didn't fail, and the index of the first post_turn_summary or None."""
-    calls, failed, split = [], set(), None
-    for i, line in enumerate(stream.splitlines()):
+    """(name, input) for every tool call that didn't fail."""
+    calls, failed = [], set()
+    for line in stream.splitlines():
         try:
             ev = json.loads(line)
         except json.JSONDecodeError:
             continue
-        if ev.get("subtype") == "post_turn_summary" and split is None:
-            split = i
         if ev.get("type") == "assistant":
             for c in ev.get("message", {}).get("content", []):
                 if isinstance(c, dict) and c.get("type") == "tool_use":
-                    calls.append((i, c.get("id"), c.get("name"), c.get("input") or {}))
+                    calls.append((c.get("id"), c.get("name"), c.get("input") or {}))
         if ev.get("type") == "user":
             content = ev.get("message", {}).get("content", [])
             for c in content if isinstance(content, list) else []:
                 if isinstance(c, dict) and c.get("type") == "tool_result" and c.get("is_error"):
                     failed.add(c.get("tool_use_id"))
-    return [(i, n, inp) for i, cid, n, inp in calls if cid is None or cid not in failed], split
-
-
-def timing(stream, nudged=True):
-    """.brain/ writes before vs after the first turn ended (where the Stop-hook nudge continues it).
-
-    A write after the first turn counts as nudged only if the nudge fired; otherwise it is untimed."""
-    calls, split = tool_uses(stream)
-    t = {"before": 0, "after": 0, "untimed": 0}
-    for i, name, inp in calls:
-        edit = name in ("Edit", "Write", "MultiEdit") and "/.brain/" in "/" + str(inp.get("file_path", ""))
-        cmd = str(inp.get("command", "")) if name == "Bash" else ""
-        if edit or (".brain/" in cmd and BASH_WRITE.search(cmd)):
-            t["untimed" if split is None else "before" if i < split else "after" if nudged else "untimed"] += 1
-    return t
+    return [(n, inp) for cid, n, inp in calls if cid is None or cid not in failed]
 
 
 def brain_skill(stream):
-    return any(
-        n == "Skill" and str(inp.get("skill", "")).split(":")[-1] == "brain" for _, n, inp in tool_uses(stream)[0]
-    )
+    return any(n == "Skill" and str(inp.get("skill", "")).split(":")[-1] == "brain" for n, inp in tool_uses(stream))
 
 
 def score_run(case, arm, run, stream, seed, after):
@@ -148,8 +127,6 @@ def score_run(case, arm, run, stream, seed, after):
         "format_fail": [],
         "noise": [],
         "removed": [],
-        "nudged": ".journal-nudge" in after,
-        "timing": timing(stream, ".journal-nudge" in after),
         "skill": brain_skill(stream),
         "added": [],
     }
@@ -180,13 +157,11 @@ def summarize(all_rows):
         hits = " ".join(
             f"{k} {sum(r['hits'][k] for r in ok if k in r['hits'])}/{sum(k in r['hits'] for r in ok)}" for k in KINDS
         )
-        t = {k: sum(r["timing"][k] for r in ok) for k in ("before", "after", "untimed")}
         out += [
             f"{arm}: runs {len(rows)}, errors {len(rows) - len(ok)}, cost ${sum(r['cost'] for r in rows):.2f}",
             f"  hits: {hits}",
             f"  format fails {sum(len(r['format_fail']) for r in ok)}, noise {sum(len(r['noise']) for r in ok)},"
-            f" nudged {sum(r['nudged'] for r in ok)}/{len(ok)}, brain skill {sum(r['skill'] for r in ok)}/{len(ok)}",
-            f"  .brain writes: unprompted {t['before']}, after nudge {t['after']}, untimed {t['untimed']}",
+            f" brain skill {sum(r['skill'] for r in ok)}/{len(ok)}",
         ]
     return "\n".join(out)
 
@@ -200,12 +175,9 @@ def git(repo, *args):
 
 
 def snapshot(repo):
-    """Every .brain/ Markdown file, plus the nudge stamp, which shows whether the Stop hook nudged."""
+    """Every .brain/ Markdown file."""
     b = repo / ".brain"
-    snap = {str(p.relative_to(b)): p.read_text() for p in sorted(b.rglob("*.md"))}
-    if (b / ".journal-nudge").is_file():
-        snap[".journal-nudge"] = (b / ".journal-nudge").read_text()
-    return snap
+    return {str(p.relative_to(b)): p.read_text() for p in sorted(b.rglob("*.md"))}
 
 
 def stage(case, arm, dst):
@@ -232,7 +204,7 @@ def stage(case, arm, dst):
     for rel, text in case["brain"].items():
         (repo / ".brain" / rel).parent.mkdir(parents=True, exist_ok=True)
         (repo / ".brain" / rel).write_text(text)
-    # A fresh stamp keeps distill from starting; BRAIN_DISTILL_CHILD would also silence the nudge.
+    # A fresh stamp keeps distill from starting; BRAIN_DISTILL_CHILD would also silence the journal writer.
     (repo / ".brain/.distill-stamp").write_text(datetime.now(timezone.utc).isoformat() + "\n")
     git(repo, "add", "-A")
     git(repo, "commit", "-qm", "initial")
@@ -292,6 +264,15 @@ def run_one(case, arm, model, out, stem):
         (out / arm / f"{stem}.jsonl").write_text(r.stdout)
         if r.returncode:
             (out / arm / f"{stem}.err").write_text(r.stderr)
+        b = d / "repo/.brain"
+        started = time.monotonic()
+        seen = False  # the hook opens the log, then the writer takes the lock a moment later
+        while time.monotonic() < started + WRITER_WAIT:
+            if (b / ".journal-writer.lock").exists():
+                seen = True
+            elif seen or not (b / ".journal-writer.log").exists() or time.monotonic() > started + WRITER_START:
+                break
+            time.sleep(0.2)
         (out / arm / f"{stem}.brain.json").write_text(json.dumps({"seed": seed, "after": snapshot(d / "repo")}))
 
 
@@ -319,9 +300,7 @@ def score_dir(results, write=True):
             print(f"\nERROR {tag}: {r['error']}")
             continue
         missed = [k for k, hit in r["hits"].items() if not hit]
-        print(
-            f"\n{tag}: missed {missed or 'nothing'}, nudged {r['nudged']}, timing {r['timing']}, brain skill {r['skill']}"
-        )
+        print(f"\n{tag}: missed {missed or 'nothing'}, brain skill {r['skill']}")
         for e in r["added"]:
             print(f"  + {e['label']}: {' '.join(e['body'].split())[:200]}")
         for x in r["noise"]:

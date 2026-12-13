@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Project brain. `init` scaffolds .brain/ and the tracker mapping;
-`context` prints the SessionStart digest; `nudge` is the Stop hook.
+`context` prints the SessionStart digest; `journal` is the Stop hook,
+which starts `write-journal` in the background.
 
 Both hooks are silent without .brain/.
 """
@@ -12,11 +13,12 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 SEED = {
-    ".gitignore": "# Machine-local: distill and journal-nudge state, and proposals drafted from one person's transcripts.\n.distill-*\n.journal-nudge\nproposals/\n",
+    ".gitignore": "# Machine-local: distill and journal-writer state, and proposals drafted from one person's transcripts.\n.distill-*\n.journal-writer.*\nproposals/\n",
     "glossary.md": "# Glossary\n\n<!-- One `## Term` heading per entry, definition below it. Alphabetical. -->\n",
     "backlog.md": "# Backlog\n\n<!-- `- [ ] item`, newest at the top. Delete an item once it's done or dropped; git history keeps it, and shipped work goes to capabilities.md. -->\n",
     "capabilities.md": "# Capabilities\n\n<!-- What the project can do now, like a changelog: `- YYYY-MM-DD: capability`, newest at the top. Add a line when work ships, typically the backlog item it closes. -->\n",
@@ -273,10 +275,24 @@ def maybe_distill(b):
         )
 
 
-NUDGE = (
-    "There are commits the journal hasn't seen. If this work changed, found or ruled out something a "
-    "later session needs, add an entry to .brain/journal/ with the brain skill; otherwise just stop."
-)
+JOURNAL_EXCERPT = 50_000  # the transcript tail the writer reads, in characters
+
+JOURNAL_PROMPT = """\
+You keep the journal of a software project: short entries a later session reads to learn what was \
+changed, found or ruled out, and why. Below are the commits the journal hasn't seen and the end of the \
+session that made them. If they hold something a later session needs (a cause found, a dead end, a \
+choice and its reason, work left half done), reply with exactly one entry: a `## topic` heading line, \
+then two to five plain sentences. If not (a typo, a rename, routine work the commit message already \
+says), reply with exactly NONE. Reply with nothing else.
+
+<commits>
+{log}
+</commits>
+
+<session>
+{session}
+</session>
+"""
 
 
 def last_commit(root, *pathspec):
@@ -284,31 +300,157 @@ def last_commit(root, *pathspec):
     return int(r.stdout) if r.returncode == 0 and r.stdout.strip() else 0
 
 
-def nudge(root):
-    """Stop hook: continue the turn once per batch of commits newer than the journal, so long sessions journal as they go."""
+def alive(pid):
+    if os.name == "nt":  # os.kill(pid, 0) would terminate the process on Windows
+        import ctypes
+
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        if not (h := k.OpenProcess(0x1000, False, pid)):  # PROCESS_QUERY_LIMITED_INFORMATION
+            return ctypes.get_last_error() == 5  # ERROR_ACCESS_DENIED: another user's process
+        code = ctypes.c_ulong()
+        k.GetExitCodeProcess(h, ctypes.byref(code))
+        k.CloseHandle(h)
+        return code.value == 259  # STILL_ACTIVE
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        pass
+    return True
+
+
+def lock_held(lock):
+    try:
+        return alive(int(lock.read_text()))
+    except (OSError, ValueError):
+        return False
+
+
+def take_lock(lock):
+    """Hold the writer mutex beside `lock` and write this pid to `lock`. Returns the open mutex, which holds it
+    until closed, or None when another writer holds it. The OS frees the mutex of a writer that dies."""
+    f = open(lock.with_suffix(".mutex"), "a")  # never deleted, so every writer locks the same file
+    try:
+        if os.name == "nt":
+            import msvcrt
+
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        f.close()
+        return None
+    lock.write_text(f"{os.getpid()}\n")
+    return f
+
+
+def journal(root):
+    """Stop hook: start the background journal writer when commits are newer than the journal. Prints nothing."""
     b = root / ".brain"
     event = hook_input()
-    if not b.is_dir() or event.get("stop_hook_active") or os.environ.get("BRAIN_DISTILL_CHILD"):
+    if not b.is_dir() or os.environ.get("BRAIN_DISTILL_CHILD"):
         return
     work = last_commit(root, ".", ":(exclude).brain/journal/*.md")
-    stamp = b / ".journal-nudge"
-    try:
-        nudged = int(stamp.read_text())  # the commit time already nudged about, not wall-clock time
-    except (OSError, ValueError):
-        nudged = 0
     entries = [p.stat().st_mtime for p in (b / "journal").glob("*.md")]
-    if work <= max([nudged, last_commit(root, ".brain/journal/*.md"), *entries]):
+    lock = b / ".journal-writer.lock"
+    if work <= max([last_commit(root, ".brain/journal/*.md"), *entries]) or lock_held(lock):
         return
-    stamp.write_text(f"{work}\n")
-    # additionalContext continues the turn like decision=block, without the UI flagging a hook error
-    print(json.dumps({"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": NUDGE}}))
+    with open(b / ".journal-writer.log", "a") as log:  # the writer takes the lock itself
+        subprocess.Popen(
+            [sys.executable, __file__, "write-journal", str(event.get("transcript_path", ""))],
+            cwd=root,
+            stdin=subprocess.DEVNULL,
+            stdout=log,
+            stderr=log,
+            env={**os.environ, "CLAUDE_PROJECT_DIR": str(root), "BRAIN_DISTILL_CHILD": "1"},
+            start_new_session=True,  # outlive the hook
+        )
+
+
+def session_text(path, since):
+    """The user's and assistant's text in the transcript since `since` (epoch seconds)."""
+    out = []
+    for line in lines(Path(path)) if path else []:
+        try:
+            e = json.loads(line)
+            if datetime.fromisoformat(e["timestamp"].replace("Z", "+00:00")).timestamp() < since:
+                continue
+        except (ValueError, KeyError, TypeError, AttributeError):
+            continue
+        content = (e.get("message") or {}).get("content")
+        if e.get("type") == "user" and isinstance(content, str):
+            out.append(f"User: {content}")
+        elif e.get("type") == "assistant" and isinstance(content, list):
+            if text := "\n".join(c["text"] for c in content if c.get("type") == "text"):
+                out.append(f"Assistant: {text}")
+    return "\n\n".join(out)[-JOURNAL_EXCERPT:]
+
+
+def git_commit(root, path, msg):
+    """Commit `path` as it is on disk and nothing else, waiting up to 60 s for another git process's index lock."""
+
+    def run(*args):
+        return subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, check=True).stdout.strip()
+
+    git_dir = Path(root, run("rev-parse", "--git-dir"))
+    run("symbolic-ref", "-q", "HEAD")  # raises on a detached HEAD, as in a rebase
+    for busy in ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply"):
+        if (git_dir / busy).exists():  # `git commit` would finish it with a tree that lacks its changes
+            raise RuntimeError(f"{busy} exists: a merge, cherry-pick, revert or rebase is open")
+    index_lock, deadline = git_dir / "index.lock", time.monotonic() + 60
+    while index_lock.exists():
+        if time.monotonic() >= deadline:
+            raise TimeoutError(f"{index_lock} held for 60 s")
+        time.sleep(1)
+    run("add", "--", path)  # a pathspec commit needs the path known to git; a failed commit leaves it staged
+    run("commit", "-q", "-m", msg, "--", path)
+
+
+def write_journal(root, transcript=""):
+    """The background writer: ask Haiku for one entry on the unjournaled commits, append it and commit it alone."""
+    from distill import claude_cmd  # distill imports this module, so not at the top
+
+    lock = root / ".brain/.journal-writer.lock"
+    if not (held := take_lock(lock)):
+        return
+    try:
+        pending = ["git", "status", "--porcelain", "--", ".brain/journal"]
+        if subprocess.run(pending, cwd=root, capture_output=True, text=True, check=True).stdout:
+            git_commit(root, ".brain/journal", "Journal: pending entries")  # an earlier run's, or another session's
+            return
+        git = ["git", "log", "-1", "--format=%H %ct", "--", ".brain/journal/*.md"]
+        last, since = subprocess.run(git, cwd=root, capture_output=True, text=True).stdout.split() or ("", 0)
+        log = subprocess.run(
+            ["git", "log", "--stat", *([f"{last}..HEAD"] if last else [])],
+            cwd=root,
+            capture_output=True,
+            encoding="utf-8",
+        ).stdout[:JOURNAL_EXCERPT]  # a first run in an old repo has no journal commit to start from
+        prompt = JOURNAL_PROMPT.format(log=log, session=session_text(transcript, int(since)))
+        r = subprocess.run(
+            claude_cmd("haiku"), input=prompt, capture_output=True, encoding="utf-8", timeout=600, check=True
+        )
+        entry = json.loads(r.stdout)["result"].strip()
+        if not entry.startswith("## "):  # NONE, or a reply that is no entry
+            return
+        day = datetime.now().strftime("%Y-%m-%d")
+        path = root / ".brain/journal" / f"{day}.md"
+        old = path.read_text(encoding="utf-8") if path.exists() else f"# {day}\n"
+        path.write_text(joined(old, "\n" + entry + "\n"), encoding="utf-8")
+        git_commit(root, path.relative_to(root).as_posix(), f"Journal: {entry.splitlines()[0][3:].strip()}")
+    finally:
+        lock.unlink(missing_ok=True)  # still under the mutex, so it is this writer's file
+        held.close()
 
 
 def main(argv):
-    cmds = {"init": init, "context": context, "nudge": nudge}
-    if len(argv) != 2 or argv[1] not in cmds:
+    cmds = {"init": init, "context": context, "journal": journal, "write-journal": write_journal}
+    if len(argv) < 2 or argv[1] not in cmds:
         sys.exit(f"usage: brain.py {{{'|'.join(cmds)}}}")
-    cmds[argv[1]](Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()))
+    cmds[argv[1]](Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()), *argv[2:])
 
 
 if __name__ == "__main__":
