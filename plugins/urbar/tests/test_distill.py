@@ -13,6 +13,11 @@ sys.path.insert(0, str(SCRIPTS))
 import distill  # noqa: E402
 
 
+PRIVATE_FLAG = (
+    "Private input: distill read private entries; check this text carries none before applying it outside private/."
+)
+
+
 def stub_claude(bin_, body):
     """A fake claude on PATH that runs this Python body: a sh wrapper on POSIX, a .cmd wrapper on Windows."""
     (bin_ / "claude.py").write_text(body + "\n", encoding="utf-8")
@@ -338,6 +343,26 @@ class ConsistencyTest(unittest.TestCase):
             self.assertIn(s, ctx)
         self.assertNotIn("entry 2026-11-01", ctx)
 
+    def test_existing_carries_private_entries(self):
+        p = self.root / ".brain/private"
+        (p / "journal").mkdir(parents=True)
+        (p / "decisions.md").write_text("# Decisions\n## 2026-12-01: Acme pays net 60\nTheir contract says so.\n")
+        (p / "glossary.md").write_text("# Glossary\n## Acme\nThe customer behind order 17.\n")
+        (p / "backlog.md").write_text("# Backlog\n- [ ] Call Acme\n")
+        for day in ("2026-12-01", "2026-12-02", "2026-12-03"):
+            (p / "journal" / f"{day}.md").write_text(f"# {day}\n## private {day}\n")
+        ctx = distill.existing(self.root / ".brain")
+        for s in (
+            "Their contract says so.",
+            "The customer behind order 17.",
+            "- [ ] Call Acme",
+            "private 2026-12-03",
+            "private 2026-12-02",
+        ):
+            self.assertIn(s, ctx)
+        self.assertNotIn("private 2026-12-01", ctx)
+        self.assertIn("entry 2026-11-28", ctx)  # the public journal keeps its own two days
+
     def test_prompt_asks_for_conflicts(self):
         self.assertIn('"conflict"', distill.PROMPT)
         self.assertIn("a principle that contradicts a decision", distill.PROMPT)
@@ -422,6 +447,42 @@ class CliTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual((self.root / "child").read_text().strip(), "1")
 
+    def proposal_blocks(self, before=""):
+        """Run distill with a stub that runs `before`, then returns one proposal per target; map each target to its block's lines."""
+        proposals = [
+            {"kind": "conflict", "target": t, "text": "## Acme\nA customer.", "evidence": "x"}
+            for t in ("decisions.md", "user-memory", "private/decisions.md")
+        ]
+        bin_ = self.root / "bin"
+        bin_.mkdir()
+        stub_claude(bin_, f"import json\n{before}\nprint(json.dumps({{'result': {json.dumps(proposals)!r}}}))")
+        r = self.run_distill(path=f"{bin_}{os.pathsep}{os.environ['PATH']}")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        (out,) = (self.b / "proposals").glob("*.md")
+        blocks = out.read_text(encoding="utf-8").split("\n### ")[1:]
+        return {b.splitlines()[0].split("→ ")[1]: b.splitlines() for b in blocks}
+
+    def test_private_input_flags_every_proposal_outside_private(self):
+        (self.b / "private").mkdir()
+        (self.b / "private/decisions.md").write_text("# Decisions\n## 2026-12-01: Acme pays net 60\n")
+        blocks = self.proposal_blocks()
+        self.assertEqual(blocks["decisions.md"][2], PRIVATE_FLAG)  # the line under the ### heading
+        self.assertEqual(blocks["user-memory"][2], PRIVATE_FLAG)
+        self.assertNotIn(PRIVATE_FLAG, blocks["private/decisions.md"])
+
+    def test_private_files_gone_by_the_answer_still_flag(self):
+        # The flag follows what the prompt held, not what is on disk once claude -p returns.
+        (self.b / "private").mkdir()
+        (self.b / "private/decisions.md").write_text("# Decisions\n## 2026-12-01: Acme pays net 60\n")
+        blocks = self.proposal_blocks(f"import shutil; shutil.rmtree({str(self.b / 'private')!r})")
+        self.assertEqual(blocks["decisions.md"][2], PRIVATE_FLAG)
+
+    def test_without_private_input_no_proposal_is_flagged(self):
+        (self.b / "rubrics").mkdir()  # public input that sorts after "private/"
+        (self.b / "rubrics/report.md").write_text("# Report: short\n")
+        for lines in self.proposal_blocks().values():
+            self.assertNotIn(PRIVATE_FLAG, lines)
+
     def test_date_only_since_is_read_as_utc(self):
         (self.home / ".claude/projects/x").mkdir()
         (self.home / ".claude/projects/x/s.jsonl").write_text(json.dumps(human("hi", str(self.root))) + "\n")
@@ -479,6 +540,10 @@ class CliTest(unittest.TestCase):
     def test_write_proposals_tolerates_missing_fields(self):
         path = distill.write_proposals(self.root, [{"kind": "conflict", "target": "backlog.md"}], "2026-11-28")
         self.assertIn("conflict → backlog.md", path.read_text(encoding="utf-8"))
+
+    def test_write_proposals_flags_nothing_unless_told_the_input_was_private(self):
+        path = distill.write_proposals(self.root, [{"kind": "conflict", "target": "backlog.md"}], "2026-11-28")
+        self.assertNotIn(PRIVATE_FLAG, path.read_text(encoding="utf-8"))
 
 
 class RenderTest(unittest.TestCase):

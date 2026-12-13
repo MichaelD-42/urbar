@@ -57,7 +57,8 @@ or replaced, even when no other decision contradicts it;
 - a glossary term defined twice, or used elsewhere against its definition;
 - a rubric criterion that contradicts a decision or another criterion;
 - a principle that contradicts a decision.
-Target the file to change. Text is the exact edit: for a replaced or obsolete decision, \
+Target the file to change; an entry under `private/` is changed in its `private/` file and never \
+quoted into a file outside `private/`. Text is the exact edit: for a replaced or obsolete decision, \
 `Delete: <old heading>`; for a stale backlog item, the line to delete; otherwise the corrected entry. Evidence quotes both conflicting entries.
 
 An empty result is normal for both jobs. Return only a JSON array, no prose: \
@@ -125,13 +126,22 @@ def exchanges(projects, root, since):
                 }
 
 
-def existing(b):
-    """Full text, not headings: spotting a contradiction needs the entries' bodies."""
+def inputs(b):
+    """The brain files distill reads, those that exist."""
     files = [b / n for n in ("decisions.md", "glossary.md", "backlog.md", "capabilities.md", "principles.md")]
     files += sorted((b / "journal").glob("*.md"))[-2:]  # recent work shows which backlog items are done
+    # Private entries stay in the project too, so conflicts with public ones are proposed.
+    files += [b / "private" / n for n in ("decisions.md", "glossary.md", "backlog.md")]
+    files += sorted((b / "private/journal").glob("*.md"))[-2:]
     files += sorted((b / "rubrics").glob("*.md")) + sorted((b / "proposals").glob("*.md"))
+    return [p for p in files if p.is_file()]
+
+
+def existing(b, files=None):
+    """Full text, not headings: spotting a contradiction needs the entries' bodies."""
+    files = inputs(b) if files is None else files
     # shortcut: whole files fit while the brain is small; batch by file if the prompt outgrows MAX_CHARS.
-    return "\n\n".join(f"### {p.relative_to(b)}\n{p.read_text(encoding='utf-8')}" for p in files if p.is_file())
+    return "\n\n".join(f"### {p.relative_to(b)}\n{p.read_text(encoding='utf-8')}" for p in files)
 
 
 def render_exchanges(xs):
@@ -185,7 +195,13 @@ def claude_cmd(model):
     ]
 
 
-def write_proposals(root, proposals, date):
+PRIVATE_FLAG = (
+    "Private input: distill read private entries; check this text carries none before applying it outside private/."
+)
+
+
+def write_proposals(root, proposals, date, private=False):
+    """private: the run's input held private entries, so text bound outside private/ is flagged for review."""
     d = root / ".brain" / "proposals"
     d.mkdir(parents=True, exist_ok=True)
     out = [
@@ -200,6 +216,10 @@ def write_proposals(root, proposals, date):
             # .get: one proposal missing a field must not cost the whole paid run
             f"### {i}. {p.get('kind', '?')} → {p.get('target', '?')}",
             "",
+        ]
+        if private and not str(p.get("target", "")).startswith("private/"):
+            out += [PRIVATE_FLAG, ""]
+        out += [
             str(p.get("text", "")).strip(),
             "",
             f"> {str(p.get('evidence', '')).strip()}",
@@ -243,7 +263,9 @@ def main(a):
     xs = list(exchanges(a.projects, root, since))
     # No new prompts still leaves the consistency check worth running.
     block, dropped = render_exchanges(xs) if xs else (f"(no new prompts since {since:%Y-%m-%d %H:%M})", 0)
-    prompt = PROMPT.format(existing=existing(root / ".brain"), exchanges=block)
+    files = inputs(root / ".brain")
+    private = any(p.is_relative_to(root / ".brain/private") for p in files)  # what the prompt holds, read once
+    prompt = PROMPT.format(existing=existing(root / ".brain", files), exchanges=block)
     note = f"{len(xs)} prompts" + (f", {dropped} oldest dropped for size" if dropped else "")
     if a.dry_run:
         print(prompt)
@@ -264,7 +286,7 @@ def main(a):
     proposals = parse_proposals(json.loads(r.stdout)["result"])
     if not proposals:
         return f"{note}; nothing to propose"
-    path = write_proposals(root, proposals, datetime.now().strftime("%Y-%m-%d"))
+    path = write_proposals(root, proposals, datetime.now().strftime("%Y-%m-%d"), private)
     n = len(proposals)
     return f"{note}; {n} proposal{'s' * (n != 1)} in {path.relative_to(root)}"
 

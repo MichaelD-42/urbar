@@ -29,7 +29,7 @@ TEMPLATE = Path(__file__).with_name("principles.md")
 # The tracker mapping for Pocock's skills; see .brain/specs/2026-12-12-setup-design.md.
 TEMPLATES = Path(__file__).parent.parent / "templates"
 MARK, END = re.compile(r"<!-- brain:setup ([0-9a-f]{12}) -->"), "<!-- brain:setup end -->"
-DIRS = ("journal", "plans", "specs", "scripts", "rubrics", "evals", "queue")
+DIRS = ("journal", "plans", "specs", "scripts", "rubrics", "evals", "queue", "private")
 
 GUIDE = """\
 This repo keeps its project knowledge in `.brain/`: glossary.md, backlog.md, capabilities.md, decisions.md, principles.md, \
@@ -199,7 +199,19 @@ def digest(b):
         sections.append(("Rubrics and evals", rubrics + evals))
     if terms := headings(b / "glossary.md"):
         sections.append(("Glossary terms", [", ".join(capped(terms, CAPS["glossary"]))]))
+    if private := private_entries(b / "private"):
+        sections.append(("Private (.brain/private/)", private))
     return "\n\n".join(f"{title}:\n" + "\n".join(f"- {i}" for i in items) for title, items in sections)
+
+
+def private_entries(p):
+    """The private area's four kinds, each capped like its public section and prefixed with its kind."""
+    items = [f"decision: {h}" for h in headings(p / "decisions.md")[-CAPS["decisions"] :]]
+    items += [f"term: {t}" for t in capped(headings(p / "glossary.md"), CAPS["glossary"])]
+    items += [f"backlog: {i}" for i in capped(open_backlog(p), CAPS["backlog"])]
+    for day in sorted((p / "journal").glob("*.md"))[-CAPS["journal_days"] :][::-1]:
+        items += [f"journal {day.stem}: {h}" for h in headings(day)]
+    return items
 
 
 def open_backlog(b):

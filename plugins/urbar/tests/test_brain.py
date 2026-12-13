@@ -82,6 +82,14 @@ class InitTest(BrainCase):
         for d in ("journal", "plans", "specs", "scripts", "rubrics", "evals", "queue"):
             self.assertTrue((b / d / ".gitkeep").is_file(), d)
 
+    def test_creates_private_area_once(self):
+        run(self.root, "init")
+        private = self.root / ".brain/private"
+        self.assertEqual([p.name for p in private.iterdir()], [".gitkeep"])  # the first writer creates each file
+        before = {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
+        run(self.root, "init")
+        self.assertEqual({p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}, before)
+
     def test_seeds_principles(self):
         run(self.root, "init")
         text = (self.root / ".brain/principles.md").read_text()
@@ -301,6 +309,40 @@ class ContextTest(BrainCase):
             self.assertIn(s, ctx)
         for s in ("done one", "ancient"):
             self.assertNotIn(s, ctx)
+
+    def test_digest_private_section(self):
+        run(self.root, "init")
+        self.assertNotIn("Private (.brain/private/)", self.context())
+        self.write(".brain/glossary.md", "# Glossary\n## Public term\nx\n")
+        self.write(".brain/private/decisions.md", "# Decisions\n## 2026-12-01: Acme pays net 60\n")
+        self.write(".brain/private/glossary.md", "# Glossary\n## Acme\nA customer.\n")
+        self.write(".brain/private/backlog.md", "- [ ] Call Acme\n- [x] Mailed Acme\n")
+        self.write(".brain/private/journal/2026-12-01.md", "# 2026-12-01\n## old visit\n")
+        self.write(".brain/private/journal/2026-12-02.md", "# 2026-12-02\n## Met Acme\n")
+        self.write(".brain/private/journal/2026-12-03.md", "# 2026-12-03\n## Acme signed\n")
+        ctx = self.context()
+        self.assertIn(
+            "Private (.brain/private/):\n"
+            "- decision: 2026-12-01: Acme pays net 60\n"
+            "- term: Acme\n"
+            "- backlog: Call Acme\n"
+            "- journal 2026-12-03: Acme signed\n"
+            "- journal 2026-12-02: Met Acme",
+            ctx,
+        )
+        self.assertIn("Glossary terms:\n- Public term", ctx)  # public sections stay as they are
+        for s in ("Mailed Acme", "old visit"):
+            self.assertNotIn(s, ctx)
+
+    def test_private_kinds_capped_like_public(self):
+        run(self.root, "init")
+        self.write(".brain/private/backlog.md", "".join(f"- [ ] item {i}\n" for i in range(12)))
+        self.write(".brain/private/decisions.md", "".join(f"## 2026-12-{i:02}: d{i}\n" for i in range(1, 8)))
+        ctx = self.context()
+        self.assertIn("- backlog: item 9\n- backlog: ... 2 more", ctx)
+        self.assertNotIn("item 10", ctx)
+        self.assertIn("decision: 2026-12-03: d3", ctx)
+        self.assertNotIn("2026-12-02: d2", ctx)
 
     def test_guide_sends_plans_and_specs_to_brain(self):
         run(self.root, "init")
