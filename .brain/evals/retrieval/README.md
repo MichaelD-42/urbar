@@ -2,7 +2,7 @@
 
 Three arms: `none` (no `.brain/`), `brain` (`.brain/`, no plugin), `plugin` (`.brain/` plus the SessionStart digest). Each arm runs on a temp copy of the repo whose `.brain/` is `fixture/`: dotbrain's brain frozen at 2cc9308 without `evals/`, with other projects' names replaced by placeholders, so the gold answers never leak and the questions don't drift with this repo's own brain.
 
-Run it outside the sandbox, because the nested `claude` needs your credentials. 13 questions × 3 arms costs about $3.70 on sonnet.
+Run it outside the sandbox, because the nested `claude` needs your credentials. 12 questions × 3 arms costs about $3.40 on sonnet.
 
     python3 .brain/evals/retrieval/retrieval.py run [--only id,id] [--model sonnet]
     python3 .brain/evals/retrieval/retrieval.py score .brain/evals/retrieval/results/<stamp> [--write]

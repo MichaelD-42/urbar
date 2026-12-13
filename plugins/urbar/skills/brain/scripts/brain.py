@@ -268,6 +268,8 @@ def maybe_distill(b):
     try:
         last, *resume = stamp.read_text().split()
         last = datetime.fromisoformat(last)
+        if last.tzinfo is None:  # a bare date from a hand run of distill.py --since, which reads it as UTC
+            last = last.replace(tzinfo=timezone.utc)
     except (OSError, ValueError):
         last, resume = None, []
     if last and now - last < DISTILL_EVERY:
@@ -329,7 +331,10 @@ def alive(pid):
         return False
     except PermissionError:
         pass
-    return True
+    try:  # kill(pid, 0) also succeeds on a zombie: an exited child its parent has not reaped
+        return not Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].startswith(" Z")
+    except OSError:  # no /proc: not Linux
+        return True
 
 
 def lock_held(lock):
@@ -405,7 +410,11 @@ def git_commit(root, path, msg):
     """Commit `path` as it is on disk and nothing else, waiting up to 60 s for another git process's index lock."""
 
     def run(*args):
-        return subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, check=True).stdout.strip()
+        try:
+            return subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, check=True).stdout.strip()
+        except subprocess.CalledProcessError as e:
+            e.add_note(e.stderr.strip())  # the traceback in .journal-writer.log then says why git failed
+            raise
 
     git_dir = Path(root, run("rev-parse", "--git-dir"))
     run("symbolic-ref", "-q", "HEAD")  # raises on a detached HEAD, as in a rebase

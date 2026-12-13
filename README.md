@@ -21,7 +21,7 @@ python3 ~/.claude/plugins/cache/urbar/urbar/<version>/skills/brain/scripts/brain
 
 `init` creates whatever `.brain/` files and directories are missing and writes the tracker mapping (`docs/agents/` and an `## Agent skills` block in `CLAUDE.md`, or `AGENTS.md` if only that exists) that points Matt Pocock's skills at `.brain/` as the issue tracker. It refreshes mapping copies it wrote that nobody edited since, and overwrites nothing else.
 
-The hooks need `python3` 3.12 or later on `PATH`, and the journal writer and distill need the `claude` CLI. On Windows `python3` is often missing or the Store stub, and then the hooks do nothing; this is a known defect.
+The hooks need Python 3.12 or later on `PATH`, and the journal writer and distill need the `claude` CLI. Each hook runs in bash (Git Bash on Windows) and tries `python3`, `python` and `py` in turn, running the first that is 3.12 or later; if none is, it prints one line saying so to stderr and does nothing. Windows without Git Bash is not supported.
 
 ## What it does
 

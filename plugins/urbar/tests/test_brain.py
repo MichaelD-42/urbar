@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -13,6 +14,8 @@ from unittest import mock
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills/brain/scripts/brain.py"
+PLUGIN = SCRIPT.parents[3]
+HOOKS = json.loads((PLUGIN / "hooks/hooks.json").read_text(encoding="utf-8"))["hooks"]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_distill import stub_claude  # noqa: E402
 
@@ -49,6 +52,17 @@ def run_in_terminal(root, *args, **extra):
     finally:
         os.close(master)
         os.close(tty)
+
+
+def git_bash():
+    """The bash Claude Code runs a shell hook in: Git Bash on Windows, beside git, not WSL's bash.exe."""
+    if os.name != "nt":
+        return shutil.which("bash")
+    git = Path(shutil.which("git")).resolve()
+    return str(next(p / "bin/bash.exe" for p in git.parents if (p / "bin/bash.exe").exists()))
+
+
+BASH = git_bash()
 
 
 class BrainCase(unittest.TestCase):
@@ -510,11 +524,12 @@ class JournalWriterTest(BrainCase):
         self.assertEqual(r.stdout, "")
         return (self.root / ".brain/.journal-writer.log").exists()  # opened only when the hook spawns the writer
 
-    def writer(self, transcript="", wait=True):
+    def writer(self, transcript="", wait=True, argv=(sys.executable, str(SCRIPT))):
+        """Run `write-journal` through the command line `argv` and, with `wait`, check that it exits 0."""
         t = self.bin / "transcript.jsonl"
         t.write_text(transcript, encoding="utf-8")
         p = subprocess.Popen(
-            [sys.executable, str(SCRIPT), "write-journal", str(t)],
+            [*argv, "write-journal", str(t)],
             cwd=self.root,
             env={**self.env(), "BRAIN_DISTILL_CHILD": "1"},
             stdout=subprocess.PIPE,
@@ -526,18 +541,21 @@ class JournalWriterTest(BrainCase):
         return p
 
     def wait_for_writer(self):
-        """Until the writer has exited and its log is free for teardown to delete. Windows can't delete an open file,
-        and there a venv launcher that outlives the writer's pid holds the log too, so only deleting it tells."""
+        """Until the writer has exited and its log is free for teardown to delete; returns the log's text. Windows
+        can't delete an open file, and there a venv launcher that outlives the writer's pid holds the log too, so only
+        deleting it tells. Precondition: the writer reaches the fake claude from reply(), which writes writer.pid;
+        a writer that exits before calling claude, or a stub_claude() body that skips it, fails after 30 s."""
         pid, log = self.bin / "writer.pid", self.root / ".brain/.journal-writer.log"
         for _ in range(300):
             if pid.exists() and pid.read_text() and not brain.alive(int(pid.read_text())):
                 try:
+                    text = log.read_text(encoding="utf-8") if log.exists() else ""
                     log.unlink(missing_ok=True)
-                    return
+                    return text
                 except PermissionError:  # WinError 32: a process still holds the log
                     pass
             time.sleep(0.1)
-        self.fail("writer never finished")
+        self.fail("writer never finished" if pid.exists() else "writer.pid was never written: no fake reply() ran")
 
     def test_hook_spawns_the_writer_silently_for_unjournaled_commits(self):
         self.journal(self.T - 100)
@@ -721,12 +739,10 @@ class JournalWriterTest(BrainCase):
             "import os, pathlib, runpy, sys\n"
             f"pathlib.Path({str(self.bin / 'writer')!r}).write_text(str(os.getpid()))\n"
             f"sys.path.insert(0, {str(SCRIPT.parent)!r})\n"
-            f"sys.argv = [{str(SCRIPT)!r}, 'write-journal']\n"
+            f"sys.argv[0] = {str(SCRIPT)!r}\n"
             f"runpy.run_path({str(SCRIPT)!r}, run_name='__main__')"
         )
-        env = {**self.env(), "BRAIN_DISTILL_CHILD": "1"}
-        r = subprocess.run([sys.executable, "-c", run_writer], cwd=self.root, env=env, capture_output=True, text=True)
-        self.assertEqual(r.returncode, 0, r.stderr)
+        self.writer(argv=(sys.executable, "-c", run_writer))
         self.assertEqual((self.bin / "held").read_text().strip(), (self.bin / "writer").read_text())
         self.assertFalse(self.lock.exists())
 
@@ -806,11 +822,94 @@ class JournalWriterTest(BrainCase):
             self.commit_entry()
         self.assertEqual(self.head(), head)
 
+    def test_a_failed_journal_commit_puts_gits_stderr_in_the_writer_log(self):
+        self.reply("## Entry\nBody.")
+        self.journal(self.T - 100)
+        hook = self.root / ".git/hooks/pre-commit"
+        hook.write_text("#!/bin/sh\necho REFUSED-BY-HOOK >&2\nexit 1\n", newline="\n")
+        hook.chmod(0o755)
+        self.assertTrue(self.hook())
+        self.assertIn("REFUSED-BY-HOOK", self.wait_for_writer())
+
+    def bash_hook(self, event, path, **env):
+        """Run `event`'s hooks.json command as Claude Code runs a `"shell": "bash"` hook, with PATH set to `path`."""
+        [h] = HOOKS[event][0]["hooks"]
+        self.assertEqual(h.get("shell"), "bash", event)
+        return subprocess.run(
+            [BASH, "-c", h["command"]],
+            input=json.dumps({"hook_event_name": event, "transcript_path": ""}),
+            capture_output=True,
+            text=True,
+            timeout=30,
+            cwd=self.root,
+            env={**self.env(), "CLAUDE_PLUGIN_ROOT": str(PLUGIN), "PATH": os.pathsep.join(map(str, path)), **env},
+        )
+
+    def test_hooks_run_under_bash_when_the_only_python_on_path_is_named_python(self):
+        shims = self.bin / "shims"  # beside the fake claude, which is no Python
+        shims.mkdir()
+        for name, target in (("python", sys.executable), ("git", shutil.which("git"))):
+            (shims / name).write_text(f'#!/bin/sh\nexec "{Path(target).as_posix()}" "$@"\n', newline="\n")
+            (shims / name).chmod(0o755)
+        r = self.bash_hook("SessionStart", [shims, self.bin], BRAIN_DISTILL_CHILD="1")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn(
+            "keeps its project knowledge in `.brain/`", json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"]
+        )
+        self.journal(self.T - 100)
+        r = self.bash_hook("Stop", [shims, self.bin])
+        self.assertEqual((r.returncode, r.stdout), (0, ""), r.stderr)
+        self.wait_for_writer()
+        self.assertIn("<commits>", (self.bin / "prompt.txt").read_text(encoding="utf-8"))  # the writer ran
+
+    def test_hooks_without_python_exit_0_and_say_so_on_stderr(self):
+        empty = self.bin / "empty"
+        empty.mkdir()
+        for event in ("SessionStart", "Stop"):
+            r = self.bash_hook(event, [empty])
+            self.assertEqual((r.returncode, r.stdout), (0, ""), event)
+            self.assertEqual(r.stderr.count("\n"), 1, r.stderr)
+            self.assertIn("Python 3.12", r.stderr)
+
     def test_lock_is_gitignored(self):
         self.lock.write_text("1\n")
         (self.root / ".brain/.journal-writer.log").write_text("")
         (self.root / ".brain/.journal-writer.mutex").write_text("")
         self.assertNotIn(".journal-writer", self.git("status", "--porcelain").stdout)
+
+
+class BareStampTest(BrainCase):
+    """A hand run of `distill.py --since <date>` that fails leaves that bare date in the stamp."""
+
+    def tearDown(self):
+        for _ in range(50):  # the detached run may still hold .brain/.distill-log, which Windows won't delete
+            try:
+                return super().tearDown()
+            except PermissionError:
+                time.sleep(0.2)
+        super().tearDown()
+
+    def test_a_bare_date_stamp_older_than_a_week_starts_distill(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        home, bin_ = Path(tmp.name, "home"), Path(tmp.name, "bin")
+        for d in (home / ".claude/projects", bin_):
+            d.mkdir(parents=True)
+        stub_claude(bin_, 'print(\'{"result": "[]"}\')')
+        run(self.root, "init")
+        stamp, status = self.root / ".brain/.distill-stamp", self.root / ".brain/.distill-status"
+        stamp.write_text("2020-01-01\n")
+        path = f"{bin_}{os.pathsep}{os.environ['PATH']}"
+        r = run(
+            self.root, "context", input="", HOME=str(home), USERPROFILE=str(home), PATH=path, BRAIN_DISTILL_CHILD=""
+        )
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotEqual(stamp.read_text().split()[0], "2020-01-01")
+        for _ in range(100):
+            if status.exists() and status.read_text().strip():
+                break
+            time.sleep(0.1)
+        self.assertTrue(status.read_text().startswith("ok"), status.read_text())
 
 
 class GitCommitTest(BrainCase):
@@ -874,6 +973,28 @@ class AliveTest(unittest.TestCase):
 
         with mock.patch.object(brain.os, "name", "posix"), mock.patch.object(brain.os, "kill", kill):
             return brain.alive(pid)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "reads /proc")
+    def test_a_child_that_exited_unreaped_is_not_alive(self):
+        # Named so that its /proc stat line reads "(x) Z) S" while it runs: the state is after the last ")".
+        name = "import pathlib, time; pathlib.Path('/proc/self/comm').write_text('x) Z'); print(flush=True); time.sleep(60)"
+        p = subprocess.Popen([sys.executable, "-c", name], stdout=subprocess.PIPE)
+        stat = Path(f"/proc/{p.pid}/stat")
+        try:
+            p.stdout.readline()
+            self.assertTrue(brain.alive(p.pid))
+            p.kill()
+            for _ in range(100):
+                if stat.read_text().rsplit(")", 1)[1].split()[0] == "Z":
+                    break
+                time.sleep(0.05)
+            else:
+                self.fail("the child never became a zombie")
+            self.assertFalse(brain.alive(p.pid))
+        finally:
+            p.kill()
+            p.wait()
+            p.stdout.close()
 
     def test_live_and_denied_pids_hold_the_lock_and_dead_ones_do_not(self):
         for platform in (self.on_windows, self.on_posix):

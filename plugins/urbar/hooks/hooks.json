@@ -6,7 +6,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/skills/brain/scripts/brain.py\" context"
+            "shell": "bash",
+            "command": "source \"${CLAUDE_PLUGIN_ROOT}/hooks/brain.sh\" context"
           }
         ]
       }
@@ -18,7 +19,8 @@
             "type": "command",
             "async": true,
             "timeout": 10,
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/skills/brain/scripts/brain.py\" journal"
+            "shell": "bash",
+            "command": "source \"${CLAUDE_PLUGIN_ROOT}/hooks/brain.sh\" journal"
           }
         ]
       }
