@@ -97,3 +97,6 @@ Michael chose to build the project brain alone first (queues 001 to 005) and sta
 
 ## 2026-12-13: The silent journal writer commits with `git commit -- <path>`
 Replaces: "The silent journal writer commits through a private index (GIT_INDEX_FILE), not `git commit -- <path>`, so another session's uncommitted journal text stays out of its commit". Two fix rounds on the private index still left concurrency holes in its undo and index wait; the pathspec commit has none of that machinery. Lost: keeping another session's uncommitted text in the same day file out of the writer's commit.
+
+## 2026-12-13: A failed journal commit stays pending and the next writer run commits it; nothing is undone
+Every undo of the index lost to the same index.lock race it was meant to clean up, three fix rounds in a row. A pending entry staged on disk is a consistent state, and a writer that first commits pending journal files closes the crash duplicate too. Lost: a clean index after a failed run, and an entry for those commits in that run.
