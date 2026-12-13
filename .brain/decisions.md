@@ -94,3 +94,6 @@ The nudge continued the turn and filled the chat. Now a Stop hook marked `async:
 
 ## 2026-12-12: urbar ships as an MVP first; kanzlei starts once urbar works
 Michael chose to build the project brain alone first (queues 001 to 005) and start kanzlei only when urbar runs in place of dotbrain's brain. The harvest decisions and the S2 spec stay as the plan for kanzlei. Lost: an early check of the harvest contract against real use, beyond W11's prototype.
+
+## 2026-12-13: The silent journal writer commits through a private index (GIT_INDEX_FILE), not `git commit -- <path>`, so another session's uncommitted journal text stays out of its commit
+A pathspec commit takes the working tree's whole day file, so it would sweep in journal text another session has written but not committed. Lost: the plain `git commit -- <path>` the item specified.
