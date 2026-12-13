@@ -4,7 +4,7 @@ Agreed with the user in a grilling session on 2026-12-12. Queue items 008 (the d
 
 ## Why
 
-Setup today is the brain skill running `brain.py init`, which scaffolds `.brain/` and nothing else. Everything beyond that was done by hand in each repo, and it drifted: agentic-game-factory's Pocock mapping (written 2026-12-05) predates the queue, tags triage roles as `[label]`, and differs from dotbrain's in 20 to 43 lines per file. document-extractor has not adopted dotbrain at all.
+Setup today is the brain skill running `brain.py init`, which scaffolds `.brain/` and nothing else. Everything beyond that was done by hand in each repo, and it drifted: game-repo's Pocock mapping (written 2026-12-05) predates the queue, tags triage roles as `[label]`, and differs from dotbrain's in 20 to 43 lines per file. extractor-repo has not adopted dotbrain at all.
 
 ## What setup is
 
@@ -25,7 +25,7 @@ Setup today is the brain skill running `brain.py init`, which scaffolds `.brain/
 
 ## Tracker mapping files
 
-Pocock's skills read no particular file: each expects the tracker and labels "provided to you". Files work for both Claude Code and Codex (agentic-game-factory uses both), and Pocock's own setup recognises them, so setup writes files rather than injecting the mapping through the SessionStart hook.
+Pocock's skills read no particular file: each expects the tracker and labels "provided to you". Files work for both Claude Code and Codex (game-repo uses both), and Pocock's own setup recognises them, so setup writes files rather than injecting the mapping through the SessionStart hook.
 
 - `docs/agents/issue-tracker.md`, `docs/agents/triage-labels.md`, `docs/agents/domain.md`, and an `## Agent skills` block in the repo's instructions file. The instructions file is `CLAUDE.md` when it exists, else `AGENTS.md` when that exists, else a new `CLAUDE.md`.
 - The template is dotbrain's current mapping (its three `docs/agents/` files and its `## Agent skills` block), moved into `plugins/urbar/skills/brain/templates/` and kept there as the one source.

@@ -4,7 +4,7 @@ Agreed with the user in a grilling session on 2026-12-12. Built only after the f
 
 ## Why
 
-The factory's protocol lives in one prose skill of about 2,800 words. Changing a step means editing prose that the orchestrator, the builder brief and the reviewer brief all depend on, and the 0.8.4 to 0.8.7 changes went out without a loop. Repos that run the factory (dotbrain, agentic-game-factory, document-extractor) need their own stages, such as a playtest after the build, and today the builder brief carries them as generic clauses. Queue item 001 went to stuck because a test could not tell a report line from indented prose in `SKILL.md`. Progress is visible only by reading `git log` and the journal.
+The factory's protocol lives in one prose skill of about 2,800 words. Changing a step means editing prose that the orchestrator, the builder brief and the reviewer brief all depend on, and the 0.8.4 to 0.8.7 changes went out without a loop. Repos that run the factory (dotbrain, game-repo, extractor-repo) need their own stages, such as a playtest after the build, and today the builder brief carries them as generic clauses. Queue item 001 went to stuck because a test could not tell a report line from indented prose in `SKILL.md`. Progress is visible only by reading `git log` and the journal.
 
 ## What we take from the Open Factory Spec
 
@@ -14,7 +14,7 @@ The factory's protocol lives in one prose skill of about 2,800 words. Changing a
 - **Executable definition:** the orchestrator loads the blueprint and drives it.
 - **Benchmarks and per-stage files:** pinned tasks replayed across factory versions, and one prompt file per stage.
 
-Not a goal: running on Warp Factories. We follow v0.1's structure and keys so the vocabulary matches, but we do not validate against its JSON Schemas, and nothing promises compatibility. Not a goal yet: product loops such as scriptorium's extraction pipeline; whether the format fits those is a separate decision after the per-repo factory works on agentic-game-factory.
+Not a goal: running on Warp Factories. We follow v0.1's structure and keys so the vocabulary matches, but we do not validate against its JSON Schemas, and nothing promises compatibility. Not a goal yet: product loops such as pipeline-repo's extraction pipeline; whether the format fits those is a separate decision after the per-repo factory works on game-repo.
 
 OFS cannot express what keeps our loop safe (round limits, the progress rule, fixed report lines, a worktree per item, push to trunk), and its gates pause for a human, which the factory never does. These go under `x-brain` extension keys, which v0.1 allows on every object.
 
@@ -68,7 +68,7 @@ Before a repo's first real loop on an adapted blueprint, `/brain:adapt` replays 
 
 ## Benchmarks
 
-`.brain/evals/factory/` is a paid eval the user starts by hand, like the other evals. Its first suite holds the six dotbrain items queued on 2026-12-12 and the five agentic-game-factory items from the 0.8.3 runs, each pinned to the commit it was built from. A run replays the suite on a given factory version and reports what `factory_runs.py` measures: rounds, fix rounds, source edits after a red run, findings by severity, tokens per role, and shipped or stuck.
+`.brain/evals/factory/` is a paid eval the user starts by hand, like the other evals. Its first suite holds the six dotbrain items queued on 2026-12-12 and the five game-repo items from the 0.8.3 runs, each pinned to the commit it was built from. A run replays the suite on a given factory version and reports what `factory_runs.py` measures: rounds, fix rounds, source edits after a red run, findings by severity, tokens per role, and shipped or stuck.
 
 ## Progress
 
@@ -97,4 +97,4 @@ After the 0.8.7 comparison, split into queue items in this order. Each protocol 
 4. Overlays, plus `/brain:adapt` with the check and the one-task replay.
 5. The status file, task items, and band phase 2.
 6. `.brain/evals/factory/` and its first suite.
-7. An overlay for agentic-game-factory, adapted with `/brain:adapt`.
+7. An overlay for game-repo, adapted with `/brain:adapt`.

@@ -1,6 +1,6 @@
 # S2: urbar and kanzlei
 
-Agreed with Michael in a grilling session on 2026-12-12. Each choice below is a decision of that date in `.brain/decisions.md`; this spec says what to build. It is S2 of vogt's wayfinder map and is done when it splits into queue items that meet refine's bar.
+Agreed in a grilling session on 2026-12-12. Each choice below is a decision of that date in `.brain/decisions.md`; this spec says what to build. It is S2 of vogt's wayfinder map and is done when it splits into queue items that meet refine's bar.
 
 ## Shape
 
@@ -26,7 +26,7 @@ Moves unchanged except for the changes listed:
 | `test_brain.py` (all but `DoctorTest` and the queue test), `test_distill.py`, the urbar half of `test_skills.py` | Assert the `urbar` plugin's skill set |
 | the four evals (distill, proactive, retrieval, trigger), `mutate.sh`, CI on Ubuntu and Windows | none |
 
-The plugin and marketplace are named `urbar`; the skill is `urbar:brain`. The on-disk `.brain/` layout stays as it is, so the five existing brains (agentic-game-factory, dotbrain, ha-workspace, klappe, vogt) work without migration.
+The plugin and marketplace are named `urbar`; the skill is `urbar:brain`. The on-disk `.brain/` layout stays as it is, so the five existing brains, dotbrain and vogt among them, work without migration.
 
 ### Private area
 

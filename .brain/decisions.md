@@ -5,7 +5,7 @@
 A template AGENTS.md copied into each repo drifts, and changing the strategy means editing every copy. The plugin holds the convention; each repo holds `.brain/` data, plus the marked tracker mapping that setup writes from a plugin template and refreshes. Lost: zero-install portability to non-Claude tools, recoverable with a one-line AGENTS.md pointer.
 
 ## 2026-11-28: Inject context with a SessionStart hook, write via an on-demand skill
-Reading must not depend on Claude remembering, so an always-on plugin hook injects the layout and a capped digest. Write procedures matter only when writing, so they live in the skill. Lost: a hook that forces journaling; the later Stop-hook nudge only prompts.
+Reading must not depend on Claude remembering, so an always-on plugin hook injects the layout and a capped digest. Write procedures matter only when writing, so they live in the skill. Lost: a hook that makes the session itself journal; the Stop hook's background writer journals without it.
 
 ## 2026-11-28: Keep the digest, but judge it on proactive use, not Q&A
 On direct questions, sessions with and without the digest both scored 10/10, because Grep finds `.brain/` unaided; the digest only saved tool calls. Its real job is surfacing a decision nobody asked about. Lost: nothing yet; drop the hook if a proactive eval in a repo whose tasks don't name `.brain/` shows no difference.
@@ -54,7 +54,7 @@ dotbrain (brain and factory) plans and builds vogt, urbar/kanzlei and zunft; its
 The three repos split by language: vogt is TypeScript for the fuller Agent SDK hook set, while urbar keeps dotbrain's stdlib Python so moving it is a split, not a rewrite. The full reasoning is in the vogt repo, `.brain/specs/2026-12-12-stack-findings.md`. Lost: one toolchain across the three repos.
 
 ## 2026-12-12: dotbrain's factory finishes the setup skill (009); urbar extracts it later
-Michael ruled that dotbrain keeps building queue item 009 instead of urbar building setup fresh; urbar takes it over with the rest of `brain.py` at extraction. This departs from the vogt inventory's advice (W02, finding 4) and is an exception to the rule that dotbrain gets no new features. Lost: building setup once, against urbar's own layout; any change urbar makes to init before extraction must also reach the ported setup.
+dotbrain keeps building queue item 009 instead of urbar building setup fresh; urbar takes it over with the rest of `brain.py` at extraction. This departs from the vogt inventory's advice (W02, finding 4) and is an exception to the rule that dotbrain gets no new features. Lost: building setup once, against urbar's own layout; any change urbar makes to init before extraction must also reach the ported setup.
 
 ## 2026-12-12: urbar takes over dotbrain's brain as the vogt inventory (W02) assigns it
 urbar takes `brain.py` except `doctor` and the digest's queue section, `distill.py`, the principles seed, the templates, the hooks, the brain skill without its factory lines, the four evals and the urbar half of the decisions and glossary; zunft takes refine, the factory and `doctor`. The inventory already maps every file, so it is not redone; its table is rechecked against dotbrain's head at extraction. Lost: nothing yet.
@@ -90,13 +90,16 @@ kanzlei needs urbar's brain parser, and separately installed plugins cannot impo
 Search over markdown answers lookups, and conflicts come from comparing headings, so nothing designed so far needs a graph. A graph is built, derived and rebuildable from markdown, only for a concrete question that markdown and search cannot answer, and that question is recorded with it. Lost: graph queries across brains for now.
 
 ## 2026-12-12: An async Stop hook starts a silent background journal writer instead of nudging the session
-The nudge continued the turn and filled the chat. Now a Stop hook marked `async: true` spawns, when commits are newer than the journal and no writer runs, a detached headless Haiku that reads the commits and transcript, writes an entry if one is due, and commits only that file by path. Stop catches every commit, unlike PostToolUse; SessionEnd may never fire in loops. Replaces: "Journal on a Stop-hook nudge per batch of new commits, not at session end". Lost: entries written with the live session's full understanding.
+The nudge continued the turn and filled the chat. A Stop hook marked `async: true` instead spawns, when commits are newer than the journal and no writer runs, a detached headless Haiku that writes an entry if one is due and commits only that file. Stop catches every commit, unlike PostToolUse; SessionEnd may never fire in loops. Replaces: "Journal on a Stop-hook nudge per batch of new commits, not at session end". Lost: entries written with the live session's full understanding.
 
 ## 2026-12-12: urbar ships as an MVP first; kanzlei starts once urbar works
-Michael chose to build the project brain alone first (queues 001 to 005) and start kanzlei only when urbar runs in place of dotbrain's brain. The harvest decisions and the S2 spec stay as the plan for kanzlei. Lost: an early check of the harvest contract against real use, beyond W11's prototype.
+The project brain is built alone first (queues 001 to 005), and kanzlei starts only when urbar runs in place of dotbrain's brain. The harvest decisions and the S2 spec stay as the plan for kanzlei. Lost: an early check of the harvest contract against real use, beyond W11's prototype.
 
 ## 2026-12-13: The silent journal writer commits with `git commit -- <path>`
 Replaces: "The silent journal writer commits through a private index (GIT_INDEX_FILE), not `git commit -- <path>`, so another session's uncommitted journal text stays out of its commit". Two fix rounds on the private index still left concurrency holes in its undo and index wait; the pathspec commit has none of that machinery. Lost: keeping another session's uncommitted text in the same day file out of the writer's commit.
 
 ## 2026-12-13: A failed journal commit stays pending and the next writer run commits it; nothing is undone
-Every undo of the index lost to the same index.lock race it was meant to clean up, three fix rounds in a row. A pending entry staged on disk is a consistent state, and a writer that first commits pending journal files closes the crash duplicate too. Lost: a clean index after a failed run, and an entry for those commits in that run.
+Every undo of the index lost to the same index.lock race it was meant to clean up, three fix rounds in a row. A pending entry staged on disk is a consistent state, and a writer that first commits pending journal files, then journals the commits that started its run, closes the crash duplicate too. Lost: a clean index after a failed run.
+
+## 2026-12-13: Distill flags proposals that touch private content for review instead of retargeting them
+Three fix rounds showed that matching text cannot keep a trimmed or paraphrased private line out of `decisions.md` or `glossary.md`, so no guard of that kind closes the leak by construction. Every proposal is already a draft a person reviews, so a flag puts the check where someone reads it anyway. Replaces the retarget in `keep_private()` on factory/005-private-area. Lost: automatic routing of private text into `private/`; a reviewer who ignores the flag can still copy it public.
