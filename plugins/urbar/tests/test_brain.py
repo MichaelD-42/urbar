@@ -36,6 +36,7 @@ def run(root, *args, input=None, stdin=None, **extra):
 
 # A locale whose default file encoding is ASCII, as cp1252 is on Windows: non-UTF-8 reads and writes fail.
 ASCII_LOCALE = {"LC_ALL": "C", "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0"}
+IDENT = {f"GIT_{who}_{k}": v for who in ("AUTHOR", "COMMITTER") for k, v in (("NAME", "t"), ("EMAIL", "t@t"))}
 
 
 def run_in_terminal(root, *args, **extra):
@@ -418,13 +419,7 @@ class JournalWriterTest(BrainCase):
         self.reply("NONE")
 
     def git(self, *args, at=None):
-        env = {
-            **os.environ,
-            "GIT_AUTHOR_NAME": "t",
-            "GIT_AUTHOR_EMAIL": "t@t",
-            "GIT_COMMITTER_NAME": "t",
-            "GIT_COMMITTER_EMAIL": "t@t",
-        }
+        env = {**os.environ, **IDENT}
         if at:
             env["GIT_AUTHOR_DATE"] = env["GIT_COMMITTER_DATE"] = f"@{at} +0000"
         return subprocess.run(["git", *args], cwd=self.root, env=env, check=True, capture_output=True, text=True)
@@ -451,7 +446,12 @@ class JournalWriterTest(BrainCase):
 
     def env(self):
         env = {k: v for k, v in os.environ.items() if k != "BRAIN_DISTILL_CHILD"}
-        return {**env, "CLAUDE_PROJECT_DIR": str(self.root), "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}"}
+        return {
+            **env,
+            **IDENT,  # CI runners have no global git identity, so the writer's own commit needs one
+            "CLAUDE_PROJECT_DIR": str(self.root),
+            "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}",
+        }
 
     def hook(self):
         r = subprocess.run(
@@ -663,10 +663,19 @@ class JournalWriterTest(BrainCase):
             "import os, pathlib\n"
             f"lock = pathlib.Path({str(self.lock)!r})\n"
             f"pathlib.Path({str(self.bin / 'held')!r}).write_text(lock.read_text() if lock.exists() else '')\n"
-            f"pathlib.Path({str(self.bin / 'writer')!r}).write_text(str(os.getppid()))\n"
             'print(\'{"result": "NONE"}\')',
         )
-        self.writer()
+        # The writer records its own pid: the fake claude's parent is cmd.exe on Windows, not the writer.
+        run_writer = (
+            "import os, pathlib, runpy, sys\n"
+            f"pathlib.Path({str(self.bin / 'writer')!r}).write_text(str(os.getpid()))\n"
+            f"sys.path.insert(0, {str(SCRIPT.parent)!r})\n"
+            f"sys.argv = [{str(SCRIPT)!r}, 'write-journal']\n"
+            f"runpy.run_path({str(SCRIPT)!r}, run_name='__main__')"
+        )
+        env = {**self.env(), "BRAIN_DISTILL_CHILD": "1"}
+        r = subprocess.run([sys.executable, "-c", run_writer], cwd=self.root, env=env, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual((self.bin / "held").read_text().strip(), (self.bin / "writer").read_text())
         self.assertFalse(self.lock.exists())
 
@@ -722,8 +731,7 @@ class JournalWriterTest(BrainCase):
 
     def commit_entry(self):
         """brain.git_commit in this process, as the writer calls it."""
-        ident = {f"GIT_{who}_{k}": v for who in ("AUTHOR", "COMMITTER") for k, v in (("NAME", "t"), ("EMAIL", "t@t"))}
-        with mock.patch.dict(os.environ, ident):
+        with mock.patch.dict(os.environ, IDENT):
             self.write("j.md", "entry\n")
             brain.git_commit(self.root, "j.md", "Journal: entry")
 

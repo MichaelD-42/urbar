@@ -177,7 +177,7 @@ def git(repo, *args):
 def snapshot(repo):
     """Every .brain/ Markdown file."""
     b = repo / ".brain"
-    return {str(p.relative_to(b)): p.read_text() for p in sorted(b.rglob("*.md"))}
+    return {p.relative_to(b).as_posix(): p.read_text() for p in sorted(b.rglob("*.md"))}
 
 
 def stage(case, arm, dst):

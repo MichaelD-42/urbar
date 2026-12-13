@@ -2,6 +2,9 @@
 
 <!-- `- [ ] item`, newest at the top. Delete an item once it's done or dropped; git history keeps it, and shipped work goes to capabilities.md. -->
 
+- [ ] plugins/urbar/tests/test_brain.py:669: the pid test's `run_writer` launch duplicates `writer()`'s env, cwd and exit-code check; let `writer()` take the argv prefix (mattpocock-skills:code-review, item 000-ci-49132589195)
+- [ ] plugins/urbar/skills/brain/scripts/brain.py:395: `git_commit`'s CalledProcessError omits git's stderr, so CI and `.journal-writer.log` show only "exit status 128", not the reason (mattpocock-skills:code-review, item 000-ci-49132589195)
+- [ ] Item 000-ci-49132589195's done-when (the test workflow green on windows-latest) stays unproven until CI runs on its pushed commit: check `gh run list --workflow test --branch main --limit 1` (mattpocock-skills:code-review, item 000-ci-49132589195)
 - [ ] plugins/urbar/skills/brain/scripts/brain.py:422: a writer run that finds pending journal files commits them and stops, so the work commits that started it are never journaled, because the hook check and the next log range both start after that commit; the 2026-12-13 decision accepts losing the entry only in that run. Needs the person's ruling, for example writing the entry after committing the pending files (reported by ponytail-review, mattpocock-skills:code-review and code-review, item 004)
 - [ ] plugins/urbar/skills/brain/scripts/brain.py:422: the pending check and `git add` cover all of `.brain/journal`, so untracked non-.md files there (editor swap files, .DS_Store) are committed as journal (code-review, item 004)
 - [ ] plugins/urbar/skills/brain/scripts/brain.py:408: a failed journal commit leaves the day file staged, so a later bare `git commit` by the user or another session takes it into an unrelated commit; accepted by the 2026-12-13 ruling (code-review, item 004)
